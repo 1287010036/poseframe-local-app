@@ -1,6 +1,6 @@
 // Keep one coherent release active; never activate a partial or mixed offline cache.
 importScripts('./runtime-assets.js');
-const CACHE='poseframe-'+self.PF_VERSION, REV='?v=1170', ASSET_URLS=new Map(self.PF_ASSETS.map(f=>[new URL(f,self.location.href).href,f]));
+const CACHE='poseframe-'+self.PF_VERSION, REV='?v=1286', ASSET_URLS=new Map(self.PF_ASSETS.map(f=>[new URL(f,self.location.href).href,f]));
 async function verifiedFetch(file){
  const expected=self.PF_SHA256?.[file];if(!/^[0-9a-f]{64}$/.test(expected||''))throw Error('离线资源缺少摘要：'+file);
  const res=await fetch(new Request(new URL(file,self.location.href).href,{cache:'reload'}));
