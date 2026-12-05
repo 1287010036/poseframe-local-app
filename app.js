@@ -37,10 +37,169 @@ function inspire(){let fg=typeof PF110!=='undefined'&&settings.pf110Compact!==fa
 function drawPool(){return matches().filter(x=>!has(x,'收藏状态','不再使用')&&(drawMode!=='liked'||liked(x))&&(drawMode!=='untried'||!has(x,'收藏状态','已拍摄')))}
 function draw(){let x=find(drawHistory[drawPos]),pool=drawPool();return pfPageHeader('抽个灵感','SHUFFLE')+`<div class="drawlayout"><div><div class="drawstage" id="drawstage">${drawBatch.length>1?`<div class="drawbatch">${drawBatch.map(id=>`<button data-act="open:${q(id)}"><img data-asset="${esc(id)}" data-kind="t" alt="参考图"></button>`).join('')}</div>`:x?`<img data-asset="${esc(x.id)}" data-kind="o" data-act="open:${q(x.id)}" alt="${esc(x.name)}">`:empty('下一张，拍什么？','从当前筛选范围随机选择一张参考图。')}</div><div class="drawcontrols">${btn('上一张','drawPrev','left',drawPos<=0?'':'')}${btn('换一张','drawNext','shuffle','primary')}${btn('喜欢',x?'like:'+q(x.id):'none','heart',x&&liked(x)?'primary':'')}${btn('现场模式',x?'field:'+q(x.id):'none','camera')}</div>${x?`<div class="row wrap space"><small>本次第 ${drawPos+1} 张 · 已抽取 ${new Set(drawHistory).size} 张</small>${btn('拍完了','shot:'+q(x.id),'check','small')}</div>`:''}</div><aside class="panel sidepanel"><h2>抽取条件</h2><div class="sectionhead"><small>候选 ${pool.length} 张</small>${btn('筛选','filter','filter','small')}</div><div class="chips">${filterChips()||'<small>全部参考图</small>'}</div><div class="field"><label for="drawMode">抽取范围</label><select id="drawMode"><option value="all">当前范围</option><option value="liked" ${drawMode==='liked'?'selected':''}>特别收藏</option><option value="untried" ${drawMode==='untried'?'selected':''}>未拍摄</option></select></div><div class="field"><label for="drawCount">每次抽取</label><select id="drawCount">${[1,3,6,9].map(n=>`<option value="${n}" ${n===drawCount?'selected':''}>${n} 张</option>`).join('')}</select></div><div class="field"><label>抽取方式</label><select id="ltDrawStyle">${[['random','完全随机'],['diverse','多样性'],['set','组合景别']].map(([v,l])=>`<option value="${v}" ${settings.drawStyle===v?'selected':''}>${l}</option>`).join('')}</select></div><label class="switchrow">本次不重复<input type="checkbox" id="norepeat" ${settings.norepeat?'checked':''}></label>${btn('重新开始本次抽取','drawReset','','small ghost')}</aside></div>`}
 function collectionPage(){return pfPageHeader('收藏','COLLECTIONS')+`<div class="category-grid"><button class="category collection" data-act="quick:liked">${cover('收藏状态','特别收藏')}<span>特别收藏 ♡</span><small>${items.filter(x=>!x.deleted&&liked(x)).length} 张</small></button>${collections.filter(c=>!c.deleted).map(c=>{let {first:x,count}=typeof PF_PRO!=='undefined'?PF_PRO.collectionSummary(items,c.ids,c.smart?x=>match(x,c.filter,c.ops,c.outer):null):(()=>{const ids=new Set(c.ids||[]),rows=items.filter(x=>!x.deleted&&(c.smart?match(x,c.filter,c.ops,c.outer):ids.has(x.id)));return {first:rows[0],count:rows.length}})();return `<button class="category collection" data-act="collection:${q(c.id)}">${x?`<img data-asset="${esc(x.id)}" data-kind="t" alt="">`:''}<span>${esc(c.name)}</span><small>${c.smart?'智能合集 · ':''}${count} 张</small></button>`}).join('')}</div><div class="row wrap" style="margin-top:16px">${btn('新建合集','newCollection','plus','primary')}${btn('保存当前筛选为智能合集','smartCollection','bookmark')}</div>${activeCollection?btn('删除当前合集','deleteCollection','trash','danger'):''}`}
-let offlineState='尚未检查';
-function setOfflineState(s){offlineState=s;const el=document.querySelector('#offlineState');if(el)el.textContent=s;}
-async function initOffline(){if(globalThis.Capacitor?.isNativePlatform?.()){setOfflineState('原生应用：程序资源随安装包提供，模型需另行安装');return}if(!('serviceWorker' in navigator)||location.protocol==='file:'){setOfflineState('当前环境不支持离线网页安装，请使用 HTTPS');return}setOfflineState('正在准备离线资源，请保持页面打开');try{const bounded=(work,label)=>new Promise((ok,no)=>{const timer=setTimeout(()=>no(Error(label+'超时，请联网重试（不清除数据）')),120000);Promise.resolve(work).then(v=>{clearTimeout(timer);ok(v)},e=>{clearTimeout(timer);no(e)})});const reg=await bounded(navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}),'离线注册');const ready=await bounded(navigator.serviceWorker.ready,'离线缓存激活');const worker=ready.active||reg.active;if(!worker)throw Error('离线缓存未激活');const check=()=>{const channel=new MessageChannel();let settled=false;const finish=text=>{if(settled)return;settled=true;clearTimeout(timer);channel.port1.close();if(!reg.waiting)setOfflineState(text)};const timer=setTimeout(()=>finish('离线状态检查超时；请联网重新打开（不清除数据）'),15000);channel.port1.onmessage=e=>{let d=e.data||{};finish(d.revision!=='1286'?'离线程序版本尚未同步；请关闭所有拾姿页面后重新打开（不清除数据）':d.ok?'离线程序资源已缓存；请断网重启实测（模型单独安装）':'离线资源不完整，请联网重新打开')};try{worker.postMessage({type:'pf-cache-status'},[channel.port2])}catch(e){finish('离线状态检查失败：'+e.message)}};check();const notifyWaiting=()=>setOfflineState('新版本已就绪；请关闭所有拾姿网页及主屏幕应用后重新打开（不清除数据）');if(reg.waiting)notifyWaiting();reg.addEventListener('updatefound',()=>{const w=reg.installing;if(w)w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)notifyWaiting()})});reg.update().catch(()=>{});navigator.serviceWorker.addEventListener('controllerchange',()=>{setOfflineState('离线程序已更新，下次启动生效');},{once:true});}catch(e){setOfflineState('离线缓存未完成：'+e.message)}}
-function settingsPage(){return pfPageHeader('设置','YOUR LIBRARY')+(typeof pf116Entry==='function'?pf116Entry():'')+(typeof pf112Entry==='function'?pf112Entry():'')+`<div class="panel"><h2>外观</h2><div class="field"><label for="theme">主题</label><select id="theme">${[['system','跟随系统'],['dark','深色'],['light','浅色']].map(([v,l])=>`<option value="${v}" ${settings.theme===v?'selected':''}>${l}</option>`).join('')}</select></div><div class="field"><label for="layout">图片排列</label><select id="layout"><option value="masonry" ${settings.layout==='masonry'?'selected':''}>原比例瀑布流</option><option value="grid" ${settings.layout==='grid'?'selected':''}>规整网格（完整图）</option></select></div><div class="field"><label for="cols">列数</label><select id="cols">${[0,2,3,4,5].map(v=>`<option value="${v}" ${settings.cols===v?'selected':''}>${v||'自适应'}</option>`).join('')}</select></div></div><div class="panel settings-list"><h2>图库与数据</h2><p class="muted">${items.length} 张原图 · ${collections.length} 个合集 · 本机存储</p>${btn('导出完整图库','export','download')}${btn('合并导入图库','restore','upload')}${btn('管理分类与标签','manageTags','tags')}${btn('请求持久存储','persist','check')}</div>${typeof pf110Panel==='function'?pf110Panel():''}${typeof pf111Panel==='function'?pf111Panel():''}${typeof ltPanel==='function'?ltPanel():''}${typeof pfModelPanel==='function'?pfModelPanel():''}${typeof proPanel==='function'?proPanel():''}<div class="pillnote">本地存储可能被系统清理，请定期导出图库。</div><div class="panel"><h2>关于拾姿</h2><p class="muted">V1.2.0 · 图库备份与内存保护。无需图库账号，无远程图片上传，无广告。</p><p class="muted" id="offlineState">${esc(offlineState)}</p></div>`}
+const pfWebRevision='1288';
+let offlineState='尚未检查',pfOfflineRegistration=null,pfOfflineChecking=false,pfOfflineApplying=false;
+let pfOfflineLastCheck=0;
+function pfWebUpdateSupported(){
+ return !globalThis.Capacitor?.isNativePlatform?.()&&!!globalThis.navigator?.serviceWorker&&globalThis.location?.protocol!=='file:';
+}
+function pfSyncOfflineControls(){
+ const check=$('#pfWebCheck'),apply=$('#pfWebApply');
+ if(check)check.disabled=pfOfflineChecking||pfOfflineApplying;
+ if(apply){
+  apply.hidden=!pfOfflineRegistration?.waiting;
+  apply.disabled=pfOfflineApplying;
+ }
+}
+function setOfflineState(message){
+ offlineState=message;
+ const label=$('#offlineState');
+ if(label)label.textContent=message;
+ pfSyncOfflineControls();
+}
+function pfOfflineWait(work,ms,label){
+ let timer;
+ return Promise.race([
+  work,
+  new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+'超时，请保持联网后重试')),ms)})
+ ]).finally(()=>clearTimeout(timer));
+}
+function pfAskOfflineWorker(worker,type){
+ const channel=new MessageChannel();
+ const reply=new Promise((resolve,reject)=>{
+  channel.port1.onmessage=e=>resolve(e.data);
+  try{worker.postMessage({type},[channel.port2])}catch(e){reject(e)}
+ });
+ return pfOfflineWait(reply,15000,'离线状态检查').finally(()=>channel.port1.close());
+}
+async function pfInspectOffline(){
+ const reg=pfOfflineRegistration;
+ if(!reg||pfOfflineApplying)return;
+ if(reg.waiting){setOfflineState('新版已下载，可以更新并重新打开');return}
+ if(reg.installing){setOfflineState('正在下载新版离线资源，请保持联网');return}
+ const worker=navigator.serviceWorker.controller||reg.active;
+ if(!worker){setOfflineState('正在等候离线程序激活');return}
+ try{
+  const state=await pfAskOfflineWorker(worker,'pf-cache-status');
+  if(pfOfflineApplying)return;
+  if(reg.waiting||reg.installing){return pfInspectOffline()}
+  if(state?.revision!==pfWebRevision){
+   setOfflineState('此窗口还在使用旧版。请关闭它，再用原图标打开。');
+  }else{
+   setOfflineState(state.ok?'当前 Web '+pfWebRevision+'，离线程序资源已缓存':'离线资源不完整，请联网检查更新');
+  }
+ }catch(e){
+  if(!pfOfflineApplying)setOfflineState(reg.waiting?'新版已下载，可以更新并重新打开':e.message);
+ }
+}
+async function pfCheckWebUpdate(manual=true){
+ const reg=pfOfflineRegistration;
+ if(!reg||pfOfflineChecking||pfOfflineApplying)return;
+ if(!manual&&Date.now()-pfOfflineLastCheck<60000)return;
+ if(reg.waiting||reg.installing)return pfInspectOffline();
+ if(navigator.onLine===false){
+  if(manual)setOfflineState('请先联网再检查更新');
+  return;
+ }
+ pfOfflineLastCheck=Date.now();
+ pfOfflineChecking=true;
+ if(manual)setOfflineState('正在检查网页更新…');
+ else pfSyncOfflineControls();
+ try{
+  await pfOfflineWait(reg.update(),30000,'检查更新');
+  await pfInspectOffline();
+ }catch(e){
+  if(manual)setOfflineState('检查更新未完成：'+e.message);
+  else await pfInspectOffline();
+ }finally{
+  pfOfflineChecking=false;
+  pfSyncOfflineControls();
+ }
+}
+async function pfApplyWebUpdate(){
+ const waiting=pfOfflineRegistration?.waiting;
+ if(!waiting)return pfCheckWebUpdate();
+ if(busy||pfEditActive||sheet||viewer||
+    (typeof pfJob!=='undefined'&&pfJob)||
+    (typeof ltShareBusy!=='undefined'&&ltShareBusy)||
+    (typeof ltRestoreJob!=='undefined'&&ltRestoreJob)||
+    (typeof ltTagJob!=='undefined'&&ltTagJob)){
+  return toast('请先保存并结束当前任务，再应用网页更新');
+ }
+ const sw=navigator.serviceWorker,prior=sw.controller;
+ let onController;
+ const activated=new Promise(resolve=>{
+  onController=()=>{if(sw.controller&&sw.controller!==prior)resolve()};
+ });
+ sw.addEventListener('controllerchange',onController);
+ pfOfflineApplying=true;
+ busy=true;
+ setOfflineState('正在应用已下载的新版…');
+ try{
+  const result=await pfAskOfflineWorker(waiting,'pf-activate-update');
+  if(!result?.ok){
+   const reasons={
+    otherPages:'还有其他拾姿窗口。关闭它们后再试，或从原图标重新打开。',
+    incomplete:'新版离线资源还未齐备，请联网重新检查。',
+   };
+   throw Error(reasons[result?.reason]||'请关闭拾姿，再从主屏幕原图标重新打开。');
+  }
+  onController();
+  await pfOfflineWait(activated,15000,'新版接管');
+  location.reload();
+ }catch(e){setOfflineState('更新未应用：'+e.message)}
+ finally{
+  sw.removeEventListener('controllerchange',onController);
+  pfOfflineApplying=false;
+  busy=false;
+  pfSyncOfflineControls();
+ }
+}
+async function initOffline(){
+ if(globalThis.Capacitor?.isNativePlatform?.()){
+  setOfflineState('原生应用：程序资源随安装包提供，模型需另行安装');
+  return;
+ }
+ if(!pfWebUpdateSupported()){
+  setOfflineState('当前环境需要 HTTPS 才能启用网页离线资源');
+  return;
+ }
+ const sw=navigator.serviceWorker;
+ setOfflineState('正在准备离线资源，请保持联网');
+ try{
+  const reg=await pfOfflineWait(sw.register('./sw.js',{updateViaCache:'none'}),120000,'离线注册');
+  pfOfflineRegistration=reg;
+  function watchInstalling(){
+   const worker=reg.installing;
+   if(!worker)return;
+   pfInspectOffline();
+   const inspect=()=>{
+    if(!['installed','activated','redundant'].includes(worker.state))return;
+    worker.removeEventListener('statechange',inspect);
+    if(worker.state==='redundant'&&!reg.waiting&&!pfOfflineApplying){
+     setOfflineState('新版资源下载未完成，请联网重新检查更新');
+    }else pfInspectOffline();
+   };
+   worker.addEventListener('statechange',inspect);
+   inspect();
+  }
+  reg.addEventListener('updatefound',watchInstalling);
+  watchInstalling();
+  sw.addEventListener('controllerchange',()=>pfInspectOffline());
+  window.addEventListener('focus',()=>pfCheckWebUpdate(false));
+  window.addEventListener('online',()=>pfCheckWebUpdate(false));
+  document.addEventListener('visibilitychange',()=>{
+   if(!document.hidden)pfCheckWebUpdate(false);
+  });
+  await pfOfflineWait(sw.ready,120000,'离线激活');
+  await pfCheckWebUpdate(false);
+ }catch(e){setOfflineState('离线缓存未完成：'+e.message)}
+}
+function pfAboutOfflineActions(){
+ if(!pfWebUpdateSupported())return '';
+ return `<div class="row wrap"><button class="small" type="button" data-act="pfWebCheck" id="pfWebCheck" ${pfOfflineChecking||pfOfflineApplying?'disabled':''}>检查网页更新</button><button class="small primary" type="button" data-act="pfWebApply" id="pfWebApply" ${pfOfflineRegistration?.waiting?'':'hidden'} ${pfOfflineApplying?'disabled':''}>更新并重新打开</button></div>`;
+}
+function settingsPage(){return pfPageHeader('设置','YOUR LIBRARY')+(typeof ltMultipartBackupHtml==='function'?ltMultipartBackupHtml():'')+(typeof pf116Entry==='function'?pf116Entry():'')+(typeof pf112Entry==='function'?pf112Entry():'')+`<div class="panel"><h2>外观</h2><div class="field"><label for="theme">主题</label><select id="theme">${[['system','跟随系统'],['dark','深色'],['light','浅色']].map(([v,l])=>`<option value="${v}" ${settings.theme===v?'selected':''}>${l}</option>`).join('')}</select></div><div class="field"><label for="layout">图片排列</label><select id="layout"><option value="masonry" ${settings.layout==='masonry'?'selected':''}>原比例瀑布流</option><option value="grid" ${settings.layout==='grid'?'selected':''}>规整网格（完整图）</option></select></div><div class="field"><label for="cols">列数</label><select id="cols">${[0,2,3,4,5].map(v=>`<option value="${v}" ${settings.cols===v?'selected':''}>${v||'自适应'}</option>`).join('')}</select></div></div><div class="panel settings-list"><h2>图库与数据</h2><p class="muted">${items.length} 张原图 · ${collections.length} 个合集 · 本机存储</p>${btn('导出完整图库','export','download')}${btn('合并导入图库','restore','upload')}${btn('管理分类与标签','manageTags','tags')}${btn('请求持久存储','persist','check')}</div>${typeof pf110Panel==='function'?pf110Panel():''}${typeof pf111Panel==='function'?pf111Panel():''}${typeof ltPanel==='function'?ltPanel():''}${typeof pfModelPanel==='function'?pfModelPanel():''}${typeof proPanel==='function'?proPanel():''}<div class="pillnote">本地存储可能被系统清理，请定期导出图库。</div><div class="panel"><h2>关于拾姿</h2><p class="muted">V1.2.0 RC20 · 图库分卷备份。无需图库账号，无远程图片上传，无广告。</p><p class="muted" id="offlineState" role="status">${esc(offlineState)}</p>${pfAboutOfflineActions()}<div class="pf-about-signature"><span lang="zh-CN">繧觞饮霄</span></div></div>`}
 function render(){theme();if(typeof ltSession==='function')ltSession();const content=page==='gallery'?gallery():page==='inspire'?inspire():page==='draw'?draw():page==='collections'?collectionPage():page==='shoot'&&typeof pf116Page==='function'?pf116Page():page==='lighting'&&typeof pf112Page==='function'?pf112Page():settingsPage();app.innerHTML=`<div class="shell"><aside class="sidebar"><div class="brand"><div class="mark">拾</div><div><b>拾姿.</b><div class="eyebrow">POSEFRAME</div></div></div><nav>${nav()}</nav><div class="spacer"></div><small>${items.filter(x=>!x.deleted).length} 张灵感 · 本地图库</small>${btn('导入图片','import','plus','primary')}${btn('设置','settings','settings')}</aside><main class="main">${typeof pfJob!=='undefined'&&pfJob==='scan'&&page==='gallery'?`<div class="pillnote row"><span class="grow" id="pfStatus">${esc(pfMessage)}</span>${btn('暂停','pfPause','close','small')}</div>`:''}${content}</main><nav class="nav">${nav()}</nav></div>`; if(viewer)renderViewer();if(sheet)renderSheet();if(typeof proVirtualMount==='function')proVirtualMount();loadImages();}
 // Thumbnail reconstruction is a cache write, not a replacement of the source asset.
 // Compare the snapshot inside a transaction and update only the current row.
@@ -215,9 +374,9 @@ async function makeCollection(smart=false){let name=prompt(smart?'智能合集�
 function closeViewer(){viewer=null;document.querySelector('.viewer')?.remove();if(wake){wake.release().catch(()=>{});wake=null}}
 function clearFilter(){filter={};groupOps={};outer='and';resetDraw()}
 const pfManualActions=new Set('setLayout setCols like shot editTag saveNote newGroup addTag hideTag applyBatch newCollection smartCollection joinCollection deleteCollection pfAccept pfReject pfAcceptAll ltUndoTags ltDiscardRestore ltMerge ltBatchRemove ltResumeTags ltDiscardTagJob ltAlias ltTemplate proSavePlan proStudioSaveRank proStudioNewBoard proStudioSaveCamera proStudioAddProfile proStudioDeleteProfile proStudioBoardNote proStudioBoardAdd proStudioDone proStudioItemNote proStudioMoveUp proStudioMoveDown proStudioVirtual proStudioFloorSave proStudioFloorReset proStudioCalApply proStudioCanvasReset proStudioCanvasNudge'.split(' '));
-async function act(s){const action=s.split(':')[0];if(typeof ltTagJob!=='undefined'&&ltTagJob&&!['ltResumeTags','ltDiscardTagJob','nav','settings','open','field','closeViewer','closeSheet','prev','next','more','quick','clearAll','clearCollection','collection','filter','filterGroup','filterTag','clearTag','outer','groupOp','exclude','clearFilter','applyFilter','fast','drawFrom','drawNext','drawPrev','drawReset','fieldDraw','none'].includes(action))return toast('请先继续或结束未完成的标签任务');if(typeof ltRestoreJob!=='undefined'&&ltRestoreJob&&!['restore','ltDiscardRestore','nav','settings','open','field','closeViewer','closeSheet','prev','next','more','quick','clearAll','clearCollection','collection','filter','filterGroup','filterTag','clearTag','outer','groupOp','exclude','clearFilter','applyFilter','fast'].includes(s.split(':')[0]))return toast('请先继续或结束未完成的备份恢复');if(typeof ltShareBusy!=='undefined'&&ltShareBusy&&s!=='proImportStop')return toast('正在接收分享图片，请稍候');if(pfEditActive)return toast('正在保存修改，请稍候');if(s==='ltDiscardRestore')return pfDispatch(s);if(pfManualActions.has(s.split(':')[0]))return pfManualEdit(()=>pfDispatch(s),action==='ltResumeTags'||action==='ltDiscardTagJob');return pfDispatch(s)}
+async function act(s){if(typeof ltMultipartActions!=='undefined'&&ltMultipartActions.has(s))return ltMultipartAction(s);if(s==='pfWebCheck')return pfCheckWebUpdate();if(s==='pfWebApply')return pfApplyWebUpdate();const action=s.split(':')[0];if(typeof ltTagJob!=='undefined'&&ltTagJob&&!['ltResumeTags','ltDiscardTagJob','nav','settings','open','field','closeViewer','closeSheet','prev','next','more','quick','clearAll','clearCollection','collection','filter','filterGroup','filterTag','clearTag','outer','groupOp','exclude','clearFilter','applyFilter','fast','drawFrom','drawNext','drawPrev','drawReset','fieldDraw','none'].includes(action))return toast('请先继续或结束未完成的标签任务');if(typeof ltRestoreJob!=='undefined'&&ltRestoreJob&&!['restore','ltDiscardRestore','nav','settings','open','field','closeViewer','closeSheet','prev','next','more','quick','clearAll','clearCollection','collection','filter','filterGroup','filterTag','clearTag','outer','groupOp','exclude','clearFilter','applyFilter','fast'].includes(s.split(':')[0]))return toast('请先继续或结束未完成的备份恢复');if(typeof ltShareBusy!=='undefined'&&ltShareBusy&&s!=='proImportStop')return toast('正在接收分享图片，请稍候');if(pfEditActive)return toast('正在保存修改，请稍候');if(s==='ltDiscardRestore')return pfDispatch(s);if(pfManualActions.has(s.split(':')[0]))return pfManualEdit(()=>pfDispatch(s),action==='ltResumeTags'||action==='ltDiscardTagJob');return pfDispatch(s)}
 async function pfDispatch(s){let [a,...args]=s.split(':'),p=args.map(uq),[g,t]=p;let x=find(g);if(typeof pfJob!=='undefined'&&pfJob&&['import','restore','export','delete','batchDelete','like','shot','editTag','saveNote','applyBatch','pfAccept','pfReject','pfAcceptAll','hideTag','addTag','newGroup'].includes(a))return toast('请先暂停或等待模型任务结束');if(a==='proImportStop')return proAction(a,g,t);if(busy&&!['nav','open','closeViewer','closeSheet','settings'].includes(a))return toast('图库任务进行中，请等待完成');if(a.startsWith('pro')&&typeof proAction==='function')return proAction(a,g,t);if(a.startsWith('lt')&&typeof ltAction==='function')return ltAction(a,g,t);if(typeof ltTrash==='function'&&a==='delete')return ltTrash([g]);if(typeof ltTrash==='function'&&a==='batchDelete')return confirm('移至最近删除？')?ltTrash([...selected]):undefined;if(a==='export'&&typeof ltBackup==='function')return ltBackup();if(a.startsWith('pf116')&&typeof pf116Action==='function')return pf116Action(a,g,t);if(a.startsWith('pf112')&&typeof pf112Action==='function')return pf112Action(a,g,t);if(a.startsWith('pf111')&&typeof pf111Action==='function')return pf111Action(a,g,t);if(a.startsWith('pf110')&&typeof pf110Action==='function')return pf110Action(a,g,t);if(a.startsWith('pf')&&typeof pfAction==='function')return pfAction(a,g,t);switch(a){case 'none':return toast('请先抽取参考图');case 'nav':return navTo(g);case 'settings':page='settings';return render();case 'import':return $('#files').click();case 'restore':return $('#restore').click();case 'export':return exportLibrary();case 'persist':return toast(await navigator.storage?.persist?.()?'已获得持久存储':'系统未授予持久存储，请保留备份');case 'quick':quick=g;activeCollection=null;page='gallery';clearFilter();query='';return render();case 'clearAll':quick='all';activeCollection=null;query='';clearFilter();return render();case 'clearCollection':activeCollection=null;resetDraw();return render();case 'fast':filter={[g]:{[t]:1}};groupOps={};outer='and';quick='all';activeCollection=null;query='';resetDraw();page='gallery';return render();case 'filter':return openSheet('filter',{open:['姿势','角色感觉','景别'],exclude:false});case 'filterGroup':return openSheet('filter',{open:[g],exclude:false});case 'filterTag':{const tags=filter[g]??={};const v=sheet.exclude?-1:1;if(tags[t]===v)delete tags[t];else Object.defineProperty(tags,t,{value:v,writable:true,enumerable:true,configurable:true});resetDraw();return rerenderSheet()}case 'clearTag':delete filter[g]?.[t];resetDraw();return sheet?rerenderSheet():render();case 'outer':outer=g;resetDraw();return rerenderSheet();case 'groupOp':groupOps[g]=t;resetDraw();return rerenderSheet();case 'exclude':sheet.exclude=!sheet.exclude;return rerenderSheet();case 'clearFilter':clearFilter();return rerenderSheet();case 'applyFilter':sheet=null;document.querySelector('.overlay')?.remove();page='gallery';return render();case 'applyDraw':sheet=null;document.querySelector('.overlay')?.remove();page='draw';resetDraw();randomDraw();return render();case 'closeSheet':sheet=null;document.querySelector('.overlay')?.remove();return render();case 'more':limit+=80;return render();case 'layout':return openSheet('layout');case 'setLayout':settings.layout=g;await saveSettings();return render();case 'setCols':settings.cols=Number(g);await saveSettings();return render();case 'open':return openViewer(g);case 'field':return openViewer(g,true);case 'closeViewer':closeViewer();return render();case 'prev':return stepViewer(-1);case 'next':return stepViewer(1);case 'mirror':viewer.flip=!viewer.flip;renderViewer();return loadImages();case 'wake':try{if(wake){await wake.release();wake=null;return toast('已关闭常亮')}wake=await navigator.wakeLock.request('screen');return toast('已请求屏幕常亮')}catch{return toast('当前浏览器不支持常亮，请在系统设置调整')};case 'imageMore':return openSheet('more',{id:viewer.id});case 'like':if(x){await changeTag(x,'收藏状态','特别收藏',!liked(x));render();toast(liked(x)?'已收藏':'已取消收藏')}return;case 'shot':if(x){await pfEditRecord('items',x,n=>{pfApplyManual(n,'收藏状态','已拍摄',true);pfApplyManual(n,'收藏状态','待尝试',false)});toast('已标记拍摄完成');render()}return;case 'edit':return openSheet('edit',{id:g,open:['姿势','角色感觉','景别','收藏状态']});case 'editTag':{let y=find(sheet.id);await changeTag(y,g,t,!has(y,g,t),g!=='收藏状态');if(g!=='收藏状态')syncSheetChip('editTag','收藏状态','待分类',has(y,'收藏状态','待分类'));syncSheetChip('editTag',g,t,has(y,g,t));return}case 'saveNote':{let y=find(sheet.id);const note=$('#note').value;await pfEditRecord('items',y,n=>{n.note=note;n.updated=Date.now()});return toast('备注已保存')}case 'manageTags':return openSheet('manage');case 'newGroup':{let s=prompt('新分类名称');if(!s?.trim()||s.trim() in Object.prototype||s.trim()==='prototype')return;if(s.trim().length>100)return toast('分类名称最多100字');settings.custom[s.trim()]??=[];await saveSettings();return rerenderSheet()}case 'addTag':{let s=prompt(`在「${g}」新增标签`);if(!s?.trim())return;s=s.trim().slice(0,100);settings.custom[g]??=[];if(!settings.custom[g].includes(s))settings.custom[g].push(s);settings.hidden[g]=(settings.hidden[g]||[]).filter(x=>x!==s);await saveSettings();if(sheet.type==='edit'){let y=find(sheet.id);await changeTag(y,g,s,true,true)}return rerenderSheet()}case 'hideTag':if(!confirm(`隐藏「${t}」？已有图片标签保留。`))return;settings.hidden[g]??=[];settings.hidden[g].push(t);await saveSettings();delete filter[g]?.[t];return rerenderSheet();case 'selectMode':selecting=!selecting;selected.clear();return render();case 'select':if(selected.has(g))selected.delete(g);else selected.add(g);return render();case 'selectAll':selected=new Set(matches().map(x=>x.id));return render();case 'batchTags':if(!selected.size)return toast('请先选择图片');return openSheet('batch',{pending:{},open:['姿势','角色感觉','景别']});case 'batchTag':sheet.pending[g]??=[];if(sheet.pending[g].includes(t))sheet.pending[g]=sheet.pending[g].filter(x=>x!==t);else sheet.pending[g].push(t);syncSheetChip('batchTag',g,t,sheet.pending[g].includes(t));return;case 'applyBatch':const rows=[...selected].map(find).filter(Boolean);if(!rows.length||!Object.values(sheet.pending).some(ts=>ts.length))return toast('请选择要添加的标签');if(typeof ltStartAddTagJob==='function'){await ltStartAddTagJob(rows,sheet.pending);sheet=null;document.querySelector('.overlay')?.remove();selected.clear();selecting=false;render();return}if(typeof ltRememberTags==='function')await ltRememberTags(rows);for(let i=0;i<rows.length;i++){const y=rows[i],edit=n=>{for(let [g,ts] of Object.entries(sheet.pending))for(let t of ts)pfApplyManual(n,g,t,true);if(Object.entries(sheet.pending).some(([g,ts])=>g!=='收藏状态'&&ts.length))pfApplyManual(n,'收藏状态','待分类',false)};if(typeof ltWriteUndoable==='function')await ltWriteUndoable(y,edit,i);else await pfEditRecord('items',y,edit)}sheet=null;document.querySelector('.overlay')?.remove();selected.clear();selecting=false;render();return toast('标签已更新');case 'batchDelete':if(!selected.size)return toast('请先选择图片');if(!confirm(`删除 ${selected.size} 张原图及标签？`))return;for(let id of [...selected])await removeItem(id);selecting=false;return render();case 'delete':if(!confirm('永久删除这张原图及其标签？'))return;await removeItem(g);sheet=null;document.querySelector('.overlay')?.remove();closeViewer();return render();case 'saveOriginal':{let a=await get('assets',g);if(a?.original){let b=a.retained||a.original,n=x.name.replace(/[\\/]/g,'_');if(b.type==='image/jpeg'&&!/\.jpe?g$/i.test(n))n=n.replace(/\.[^.]+$/,'')+'.jpg';await saveBlob(b,n);}return}case 'similar':return openSheet('similar',{id:g});case 'newCollection':return makeCollection(false);case 'smartCollection':return makeCollection(true);case 'addCollection':if(!selected.size)return toast('请先选择图片');return openSheet('collection',{ids:[...selected]});case 'addOne':return openSheet('collection',{ids:[g]});case 'joinCollection':{let c=collections.find(c=>c.id===g);await pfEditRecord('collections',c,n=>{n.ids=[...new Set([...n.ids,...sheet.ids])]} );sheet=null;document.querySelector('.overlay')?.remove();return toast('已加入合集')}case 'collection':activeCollection=g;quick='all';clearFilter();query='';page='gallery';return render();case 'deleteCollection':{let id=g||activeCollection;if(!id||!confirm('删除合集？原图不会被删除。'))return;let c=collections.find(c=>c.id===id);if(c){await pfEditRecord('collections',c,n=>{n.deleted=Date.now()})}activeCollection=null;page='collections';return render()}case 'drawFrom':page='draw';resetDraw();randomDraw();return render();case 'drawNext':if(drawPos<drawHistory.length-1){drawPos++;drawBatch=[]}else randomDraw();return render();case 'drawPrev':if(drawPos<=0)return toast('没有上一张');drawPos--;drawBatch=[];return render();case 'drawReset':resetDraw();return render();case 'fieldDraw':{if(randomDraw(1)){viewer.id=drawHistory[drawPos];if(!viewer.ids.includes(viewer.id))viewer.ids.push(viewer.id);viewer.zoom=1;viewer.flip=false;renderViewer();loadImages()}return}default:return}}
-document.addEventListener('click',e=>{let el=e.target.closest('[data-act]');if(el){e.preventDefault();act(el.dataset.act).catch(err=>{console.error(err);toast('操作失败：'+err.message)})}else if(e.target.classList.contains('overlay')&&!pfEditActive){sheet=null;document.querySelector('.overlay')?.remove();render()}});document.addEventListener('keydown',e=>{if(pfEditActive)return;if(e.key==='Escape'){if(sheet)act('closeSheet');else if(viewer)act('closeViewer')}else if(viewer&&!sheet&&e.key==='ArrowLeft')stepViewer(-1);else if(viewer&&!sheet&&e.key==='ArrowRight')stepViewer(1);else if(e.key==='Enter'&&e.target.matches('article[data-act]'))act(e.target.dataset.act)});let pfSearchTimer,pfComposingSearch=null;
+document.addEventListener('click',e=>{const download=e.target.closest('a[data-lt-volume-download]');if(download){if(typeof ltMarkMultipartDownload==='function')ltMarkMultipartDownload(download);return}let el=e.target.closest('[data-act]');if(el){e.preventDefault();act(el.dataset.act).catch(err=>{console.error(err);toast('操作失败：'+err.message)})}else if(e.target.classList.contains('overlay')&&!pfEditActive){sheet=null;document.querySelector('.overlay')?.remove();render()}});document.addEventListener('keydown',e=>{if(pfEditActive)return;if(e.key==='Escape'){if(sheet)act('closeSheet');else if(viewer)act('closeViewer')}else if(viewer&&!sheet&&e.key==='ArrowLeft')stepViewer(-1);else if(viewer&&!sheet&&e.key==='ArrowRight')stepViewer(1);else if(e.key==='Enter'&&e.target.matches('article[data-act]'))act(e.target.dataset.act)});let pfSearchTimer,pfComposingSearch=null;
 function pfScheduleSearch(el){
  clearTimeout(pfSearchTimer);
  pfSearchTimer=setTimeout(()=>{if(el.isConnected&&pfComposingSearch!==el)updateSearch(el.value)},160);

@@ -25,3 +25,126 @@
 
 /* V1.1.6 shoot workspace */
 .pf116-work label{display:block;margin:8px 0}.pf116-work input:not([type=checkbox]),.pf116-work select,.pf116-work textarea{width:100%;min-width:0;box-sizing:border-box}.pf116-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.pf116-refs{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}.pf116-refs>div,.pf116-record{min-width:0;overflow-wrap:anywhere;padding:8px;border-bottom:1px solid var(--line,#7775)}.pf116-refs img{width:100%;height:100px;object-fit:contain}.pf116-refs span{display:block}.pf116-record .row{flex-wrap:wrap}
+
+
+/*
+PoseFrame Signature Serif is a four-glyph subset of Noto Serif CJK SC.
+Copyright 2017–2024 Adobe and the Noto CJK contributors.
+Source https://github.com/notofonts/noto-cjk
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font
+creation efforts of academic and linguistic communities, and to provide
+a free and open framework in which fonts may be shared and improved in
+partnership with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply to
+any document created using the fonts or their derivatives.
+
+DEFINITIONS
+
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components
+as distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to,
+deleting, or substituting -- in part or in whole -- any of the
+components of the Original Version, by changing formats or by porting
+the Font Software to a new environment.
+
+"Author" refers to any designer, engineer, programmer, technical writer
+or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components, in
+Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the
+corresponding Copyright Holder. This restriction only applies to the
+primary font name as presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole, must
+be distributed entirely under this license, and must not be distributed
+under any other license. The requirement for fonts to remain under this
+license does not apply to any document created using the Font Software.
+
+TERMINATION
+
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+*/
+@font-face {
+  font-family: "PoseFrame Signature Serif";
+  src: url("data:font/woff;base64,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") format("woff");
+  font-display: swap;
+  unicode-range: U+7E67, U+89DE, U+996E, U+9704;
+}
+.pf-about-signature {
+  display: flex;
+  justify-content: flex-end;
+  padding: 11px 2px 1px;
+  color: var(--muted);
+}
+.pf-about-signature span {
+  display: inline-block;
+  font-family: "Kaiti SC", STXingkai, STKaiti, KaiTi, "PoseFrame Signature Serif", serif;
+  font-weight: 400;
+  font-size: 19px;
+  line-height: 1.35;
+  letter-spacing: .07em;
+  white-space: nowrap;
+  transform: rotate(-2deg) skewX(-6deg);
+}
+#pfWebApply[hidden] { display: none; }
+
+.lt-backup-download { display: inline-block; color: var(--accent); padding: 10px 12px; }
+.lt-backup-filename { overflow-wrap: anywhere; }

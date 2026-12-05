@@ -1,6 +1,6 @@
 // Keep one coherent release active; never activate a partial or mixed offline cache.
 importScripts('./runtime-assets.js');
-const CACHE='poseframe-'+self.PF_VERSION, REV='?v=1286', ASSET_URLS=new Map(self.PF_ASSETS.map(f=>[new URL(f,self.location.href).href,f]));
+const CACHE='poseframe-'+self.PF_VERSION, REV='?v=1288', ASSET_URLS=new Map(self.PF_ASSETS.map(f=>[new URL(f,self.location.href).href,f]));
 async function verifiedFetch(file){
  const expected=self.PF_SHA256?.[file];if(!/^[0-9a-f]{64}$/.test(expected||''))throw Error('离线资源缺少摘要：'+file);
  const res=await fetch(new Request(new URL(file,self.location.href).href,{cache:'reload'}));
@@ -13,7 +13,7 @@ self.addEventListener('install',e=>e.waitUntil((async()=>{
  const c=await caches.open(CACHE);
  try{for(const file of self.PF_ASSETS)await c.put(file,await verifiedFetch(file));}
  catch(err){await caches.delete(CACHE);throw err;}
- // Do not skipWaiting: running pages may still use the previous release.
+ // Wait for old pages to close, or for a safe update request from the sole page.
 })()));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('poseframe-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
@@ -29,4 +29,35 @@ self.addEventListener('fetch',e=>{
  if(!ASSET_URLS.has(u.href))return;
  e.respondWith(cachedAsset(ASSET_URLS.get(u.href)));
 });
-self.addEventListener('message',e=>{if(e.data?.type!=='pf-cache-status'||!e.ports[0])return;e.waitUntil((async()=>{try{const c=await caches.open(CACHE);let ok=true;for(const f of self.PF_ASSETS){if(!await c.match(f)){ok=false;break}}e.ports[0].postMessage({ok,version:self.PF_VERSION,revision:REV.slice(3)})}catch(err){e.ports[0].postMessage({ok:false})}})())});
+async function pfCacheReady(){
+ const cache=await caches.open(CACHE);
+ for(const file of self.PF_ASSETS)if(!await cache.match(file))return false;
+ return true;
+}
+function pfIsScopedWindow(client){
+ if(client?.type!=='window')return false;
+ const scope=new URL('./',self.location.href),url=new URL(client.url);
+ return url.origin===scope.origin&&url.pathname.startsWith(scope.pathname);
+}
+self.addEventListener('message',e=>{
+ const port=e.ports[0];
+ if(!port)return;
+ if(e.data?.type==='pf-cache-status'){
+  e.waitUntil((async()=>{
+   try{port.postMessage({ok:await pfCacheReady(),version:self.PF_VERSION,revision:REV.slice(3)})}
+   catch{port.postMessage({ok:false})}
+  })());
+ }else if(e.data?.type==='pf-activate-update'&&pfIsScopedWindow(e.source)){
+  e.waitUntil((async()=>{
+   try{
+    if(!await pfCacheReady()){port.postMessage({ok:false,reason:'incomplete'});return}
+    const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    if(windows.some(client=>client.id!==e.source.id&&pfIsScopedWindow(client))){
+     port.postMessage({ok:false,reason:'otherPages'});return;
+    }
+    await self.skipWaiting();
+    port.postMessage({ok:true});
+   }catch{port.postMessage({ok:false,reason:'incomplete'})}
+  })());
+ }
+});

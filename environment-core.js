@@ -195,7 +195,7 @@ const api=Object.freeze({catalog,match});root.PF122Gel=api;if(typeof module==='o
 // Dedicated local RAW worker: same versioned asset, no network or model dependencies.
 if(typeof DedicatedWorkerGlobalScope!=='undefined'&&globalThis instanceof DedicatedWorkerGlobalScope){
  let source=null;
- globalThis.onmessage=({data:m})=>{try{if(m.revision!=='1286')throw Error('RAW线程版本不一致');if(m.buffer instanceof ArrayBuffer)source=m.buffer;if(!source)throw Error('未加载DNG');const result=PF118.raw(source,m.options);postMessage({revision:'1286',id:m.id,result},[result.preview.pixels.buffer]);}catch(e){source=null;postMessage({revision:'1286',id:m.id,error:e.message});}};
+ globalThis.onmessage=({data:m})=>{try{if(m.revision!=='1288')throw Error('RAW线程版本不一致');if(m.buffer instanceof ArrayBuffer)source=m.buffer;if(!source)throw Error('未加载DNG');const result=PF118.raw(source,m.options);postMessage({revision:'1288',id:m.id,result},[result.preview.pixels.buffer]);}catch(e){source=null;postMessage({revision:'1288',id:m.id,error:e.message});}};
 }
 
 /* RC12: external repeat measurements and user-identified display-space chart patches. */

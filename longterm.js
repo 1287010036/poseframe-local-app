@@ -71,7 +71,214 @@ async function ltBackupManifest(e){const ent=e.get('manifest.json');if(ent&&ent.
 // an exact dense finite numeric sequence; malformed objects still fail normal validation.
 function ltNormalizeLegacyVectors(m){if(m.version!==1||!Array.isArray(m.items))return;for(const x of m.items){const v=x?.ai?.vec;if(!v||typeof v!=='object'||Array.isArray(v))continue;const keys=Object.keys(v);if(keys.length<=65536&&keys.every((k,i)=>k===String(i)&&typeof v[k]==='number'&&Number.isFinite(v[k])))x.ai.vec=keys.map(k=>v[k])}}
 function ltBackupRow(x){return PF_LONG.validNoteHistory(x.noteHistory)?x:{...x,noteHistory:PF_LONG.noteHistory(x.noteHistory)}}
-async function ltBackup(since=0){if(busy||pfJob||ltRestoreJob||ltTagJob)return toast('请先结束任务（含未完成恢复）');if(!items.length&&!collections.length&&!(typeof PF120!=='undefined'&&PF120.hasHistory(settings.pf120Sync))&&!(typeof PF116!=='undefined'&&PF116.portable(settings.pf116Shoots).records.length)&&!(typeof PF115!=='undefined'&&(PF115.portable(settings.pf115Environment).records.length||PF115.portable(settings.pf115Environment).colorArchives?.length))&&!(typeof PF112!=='undefined'&&(PF112.normalizeState(settings.pf112Studio).favorites.length||PF112.normalizeState(settings.pf112Studio).editor?.projects.length||PF112.normalizeState(settings.pf112Studio).editor?.profiles.length||PF112.normalizeState(settings.pf112Studio).editor?.calibrations?.length)))return toast('图库为空');busy=true;let saved=0;try{let rows=[];for(let x of items.filter(x=>!since||Math.max(x.changed||0,x.updated||0,x.added||0)>=since)){let a=await get('assets',x.id);if(!a?.original?.size&&!x.deleted)throw Error('缺少图片 '+x.name);rows.push({id:x.id,bytes:(a?.original?.size||0)+(a?.thumb?.size||0)+(a?.retained?.size||0)+new Blob([JSON.stringify(ltBackupRow(x),(k,v)=>ArrayBuffer.isView(v)?Array.from(v):v)]).size+512})}let parts=PF_LONG.parts(rows),batch=uid(),prefix='PoseFrame-'+batch.slice(0,8);for(let i=0;i<parts.length;i++){let xs=parts[i].map(r=>ltBackupRow(find(r.id))),m={format:'poseframe',version:2,batch,part:i+1,total:parts.length,incremental:!!since,items:xs,assetSha256:{},collections:i===0?collections:[],settings:i===0?{custom:settings.custom,hidden:settings.hidden,aliases:settings.aliases,templates:settings.templates,...(typeof PF120!=='undefined'?{pf120Sync:PF120.validate(settings.pf120Sync)}:{}),...(typeof PF116!=='undefined'?{pf116Shoots:PF116.portable(settings.pf116Shoots)}:{}),...(typeof PF115!=='undefined'?{pf115Environment:PF115.portable(settings.pf115Environment)}:{}),pf111Portable:typeof PF111!=='undefined'?PF111.portable(settings.pf111Profiles):[],...(typeof PF112!=='undefined'?{pf112Studio:PF112.normalizeState(settings.pf112Studio)}:{})}:{}},entries=[];for(let x of xs){let a=await get('assets',x.id);if(!a?.original?.size&&!x.deleted)throw Error('缺少图片 '+x.name);for(const [k,blob] of [['images',a?.original],['thumbs',a?.thumb],['retained',a?.retained]])if(blob){const name=k+'/'+x.id,d=await ltDigestCrc(blob);m.assetSha256[name]=d.sha;entries.push([name,blob,d.crc])}}const manifest=new Blob([JSON.stringify(m,(k,v)=>ArrayBuffer.isView(v)?Array.from(v):v)]);if(manifest.size>ltManifestLimit)throw Error('备份清单超过128 MiB，无法安全恢复');entries.unshift(['manifest.json',manifest]);const estimated=entries.reduce((n,[name,b])=>n+b.size+76+2*te.encode(name).length,22);if(parts.length>1&&!confirm(`保存第 ${i+1}/${parts.length} 卷（${ltBytes(estimated)}）。请保留全部分卷。`))throw Error('已停止，请重新导出完整批次');await pfSaveZip(entries,`${prefix}-${String(i+1).padStart(3,'0')}-of-${parts.length}.poseframe`);saved++;toast(`已生成 ${i+1}/${parts.length} 卷`)}if(!since){settings.lastBackup=Date.now();await saveSettings()}toast('文件已生成；请核对实际保存的所有分卷')}catch(e){toast('备份未完整结束（已生成 '+saved+' 卷）：'+e.message+'；请重新导出完整批次')}finally{busy=false;render()}}
+const ltBackupJson=(key,value)=>ArrayBuffer.isView(value)?Array.from(value):value;
+let ltMultipartBackup=null;
+
+function ltBackupSettings(){
+ return {
+  custom:settings.custom,hidden:settings.hidden,aliases:settings.aliases,templates:settings.templates,
+  ...(typeof PF120!=='undefined'?{pf120Sync:PF120.validate(settings.pf120Sync)}:{}),
+  ...(typeof PF116!=='undefined'?{pf116Shoots:PF116.portable(settings.pf116Shoots)}:{}),
+  ...(typeof PF115!=='undefined'?{pf115Environment:PF115.portable(settings.pf115Environment)}:{}),
+  pf111Portable:typeof PF111!=='undefined'?PF111.portable(settings.pf111Profiles):[],
+  ...(typeof PF112!=='undefined'?{pf112Studio:PF112.normalizeState(settings.pf112Studio)}:{})
+ };
+}
+function ltBackupHasData(){
+ if(items.length||collections.length)return true;
+ if(typeof PF120!=='undefined'&&PF120.hasHistory(settings.pf120Sync))return true;
+ if(typeof PF116!=='undefined'&&PF116.portable(settings.pf116Shoots).records.length)return true;
+ if(typeof PF115!=='undefined'){
+  const env=PF115.portable(settings.pf115Environment);
+  if(env.records.length||env.colorArchives?.length)return true;
+ }
+ if(typeof PF112!=='undefined'){
+  const state=PF112.normalizeState(settings.pf112Studio);
+  return state.favorites.length||state.editor?.projects.length||state.editor?.profiles.length||state.editor?.calibrations?.length;
+ }
+ return false;
+}
+function ltBackupName(job){
+ return `PoseFrame-${job.batch.slice(0,8)}-${String(job.part+1).padStart(3,'0')}-of-${job.parts.length}.poseframe`;
+}
+function ltBackupCheckCancelled(job){
+ if(job.cancelled)throw Error('已取消本次备份');
+}
+async function ltBackupPartEntries(job){
+ const xrows=job.parts[job.part].map(row=>ltBackupRow(find(row.id)));
+ const m={format:'poseframe',version:2,batch:job.batch,part:job.part+1,total:job.parts.length,
+          incremental:!!job.since,items:xrows,assetSha256:{},
+          collections:job.part===0?collections:[],settings:job.part===0?ltBackupSettings():{}};
+ const entries=[];
+ for(const x of xrows){
+  ltBackupCheckCancelled(job);
+  const a=await get('assets',x.id);
+  if(!a?.original?.size&&!x.deleted)throw Error('缺少图片 '+x.name);
+  for(const [k,blob] of [['images',a?.original],['thumbs',a?.thumb],['retained',a?.retained]]){
+   if(!blob)continue;
+   ltBackupCheckCancelled(job);
+   const name=k+'/'+x.id,d=await ltDigestCrc(blob);
+   m.assetSha256[name]=d.sha;
+   entries.push([name,blob,d.crc]);
+  }
+ }
+ ltBackupCheckCancelled(job);
+ const manifest=new Blob([JSON.stringify(m,ltBackupJson)]);
+ if(manifest.size>ltManifestLimit)throw Error('备份清单超过128 MiB，无法安全恢复');
+ entries.unshift(['manifest.json',manifest]);
+ return entries;
+}
+function ltReleaseBackupVolume(job){
+ if(job.url)URL.revokeObjectURL(job.url);
+ job.url=null;
+ job.file=null;
+ job.entries=null;
+}
+function ltEndMultipart(job,message){
+ if(ltMultipartBackup!==job)return;
+ ltReleaseBackupVolume(job);
+ ltMultipartBackup=null;
+ busy=false;
+ toast(message);
+ render();
+}
+function ltBackupShareFile(blob,name){
+ if(typeof File==='undefined'||!navigator.canShare||!navigator.share)return null;
+ try{
+  const file=new File([blob],name,{type:'application/zip'});
+  return navigator.canShare({files:[file]})?file:null;
+ }catch{return null}
+}
+async function ltPrepareMultipartVolume(job){
+ ltReleaseBackupVolume(job);
+ job.phase='preparing';
+ job.offered=false;
+ job.error='';
+ job.name=ltBackupName(job);
+ render();
+ try{
+  const entries=await ltBackupPartEntries(job);
+  if(pfCanNativeExport()){
+   ltBackupCheckCancelled(job);
+   job.entries=entries;
+  }else{
+   const blob=await makeZip(entries);
+   ltBackupCheckCancelled(job);
+   job.url=URL.createObjectURL(blob);
+   job.file=ltBackupShareFile(blob,job.name);
+  }
+  job.phase='ready';
+ }catch(e){
+  if(job.cancelled)return ltEndMultipart(job,'已结束。请在下次备份时保存完整的一批分卷。');
+  ltReleaseBackupVolume(job);
+  job.phase='error';
+  job.error=e.message;
+ }
+ render();
+}
+async function ltBackup(since=0){
+ if(ltMultipartBackup){page='settings';render();window.scrollTo?.(0,0);return}
+ if(busy||pfJob||ltRestoreJob||ltTagJob||pfEditActive||
+    (typeof ltShareBusy!=='undefined'&&ltShareBusy))return toast('请先结束当前任务');
+ if(!ltBackupHasData())return toast('图库为空');
+ busy=true;
+ try{
+  const rows=[];
+  for(const x of items.filter(x=>!since||Math.max(x.changed||0,x.updated||0,x.added||0)>=since)){
+   const a=await get('assets',x.id);
+   if(!a?.original?.size&&!x.deleted)throw Error('缺少图片 '+x.name);
+   const metadata=new Blob([JSON.stringify(ltBackupRow(x),ltBackupJson)]).size;
+   rows.push({id:x.id,bytes:(a?.original?.size||0)+(a?.thumb?.size||0)+(a?.retained?.size||0)+metadata+512});
+  }
+  const job={parts:PF_LONG.parts(rows),batch:uid(),part:0,since};
+  if(job.parts.length>1){
+   ltMultipartBackup=job;
+   page='settings';
+   window.scrollTo?.(0,0);
+   await ltPrepareMultipartVolume(job);
+   return;
+  }
+  await pfSaveZip(await ltBackupPartEntries(job),ltBackupName(job));
+  if(!since){settings.lastBackup=Date.now();await saveSettings()}
+  toast('文件已生成，请核对保存结果');
+ }catch(e){
+  if(ltMultipartBackup)ltReleaseBackupVolume(ltMultipartBackup);
+  ltMultipartBackup=null;
+  toast('备份未完成：'+e.message);
+ }finally{if(!ltMultipartBackup){busy=false;render()}}
+}
+const ltMultipartActions=new Set(['ltMultipartShare','ltMultipartNext','ltMultipartRetry','ltMultipartStop']);
+function ltMultipartBackupHtml(){
+ const job=ltMultipartBackup;
+ if(!job)return '';
+ const n=job.part+1,total=job.parts.length;
+ let body;
+ if(job.cancelled)body='<p class="muted" role="status">正在结束备份…</p>';
+ else if(job.phase==='error')body=`<p role="status">第 ${n} 卷准备失败：${esc(job.error)}</p>${btn('重试本卷','ltMultipartRetry','','small')}`;
+ else if(job.phase==='preparing')body=`<p class="muted" role="status">正在准备第 ${n} 卷，请保持拾姿打开。</p>`;
+ else if(job.phase==='saving')body=`<p class="muted" role="status">正在打开第 ${n} 卷的保存面板。</p>`;
+ else if(job.phase==='finishing')body='<p class="muted" role="status">正在记录完整备份时间。</p>';
+ else{
+  const save=job.entries||job.file?btn(`存储第 ${n} 卷到文件`,'ltMultipartShare','','primary'):'';
+  const download=job.url?`<a class="lt-backup-download" href="${esc(job.url)}" download="${esc(job.name)}" data-lt-volume-download>下载第 ${n} 卷</a>`:'';
+  const next=n===total?'已保存，完成备份':'已保存，准备下一卷';
+  body=`<p class="muted lt-backup-filename">${esc(job.name)}</p>
+   <p class="muted" id="ltMultipartHint" role="status">${esc(job.error||(job.offered?'请到保存位置确认本卷文件完整，再继续。':'保存本卷后，再准备下一卷。'))}</p>
+   <div class="row wrap">${save}${download}<button type="button" class="small" id="ltMultipartNext" data-act="ltMultipartNext" ${job.offered?'':'disabled'}>${next}</button></div>`;
+ }
+ const stop=job.cancelled||job.phase==='saving'||job.phase==='finishing'?'':btn('结束这次备份','ltMultipartStop','','small ghost');
+ return `<section class="panel" aria-label="分卷备份"><div class="row wrap space"><h2>备份第 ${n} / ${total} 卷</h2>${stop}</div>
+  <p class="muted">已确认保存 ${job.part} / ${total} 卷。恢复时一次选择同一批次的全部分卷。</p>${body}</section>`;
+}
+function ltMarkMultipartDownload(link){
+ const job=ltMultipartBackup;
+ if(!job||job.phase!=='ready'||link.getAttribute('href')!==job.url)return;
+ // Leave the clicked anchor mounted until its native download action has run.
+ job.offered=true;
+ job.error='';
+ const next=$('#ltMultipartNext'),hint=$('#ltMultipartHint');
+ if(next)next.disabled=false;
+ if(hint)hint.textContent='请到保存位置确认本卷文件完整，再继续。';
+}
+async function ltMultipartAction(action){
+ const job=ltMultipartBackup;
+ if(!job)return;
+ if(action==='ltMultipartStop'){
+  if(job.phase==='saving'||job.phase==='finishing')return;
+  if(job.part&&!confirm('结束本次备份？需要全部分卷才能恢复。'))return;
+  if(job.phase==='preparing'){job.cancelled=true;render();return}
+  return ltEndMultipart(job,'已结束。请在下次备份时保存完整的一批分卷。');
+ }
+ if(action==='ltMultipartRetry'&&job.phase==='error')return ltPrepareMultipartVolume(job);
+ if(job.phase!=='ready')return;
+ if(action==='ltMultipartShare'&&(job.entries||job.file)){
+  job.phase='saving';
+  job.error='';
+  try{
+   // Call Web Share in the user's click handler, after preparation of the file.
+   const sharing=job.entries?pfSaveZip(job.entries,job.name):navigator.share({files:[job.file]});
+   render();
+   await sharing;
+   job.offered=true;
+  }catch(e){
+   job.error=e.name==='AbortError'?'已关闭保存面板，可以重新保存这一卷。':'保存未确认：'+e.message;
+  }finally{job.phase='ready';render()}
+ }else if(action==='ltMultipartNext'&&job.offered){
+  if(job.part+1<job.parts.length){
+   job.part++;
+   return ltPrepareMultipartVolume(job);
+  }
+  job.phase='finishing';
+  try{
+   if(!job.since){settings.lastBackup=Date.now();await saveSettings()}
+   ltEndMultipart(job,`已确认保存全部 ${job.parts.length} 卷`);
+  }catch(e){
+   job.phase='ready';
+   job.error='文件已发送，备份日期未能保存：'+e.message;
+   render();
+  }
+ }
+}
 // Preflight identity collisions before the first write. Retain known hashes even
 // if an incoming legacy record has no hash; do not touch the live library.
 const ltObject=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
