@@ -52,7 +52,7 @@ function mergeCollection(a,b){if(!a)return clone(b);let winner=cmp(a.rev,b.rev)>
 return {tiers,key,cmp,flagWinner,validNoteHistory,noteHistory,mergeNoteHistory,stamp,merge,distance,visualDuplicates,parts,diversify,stampCollection,mergeCollection};})();
 if(typeof module!=='undefined')module.exports=PF_LONG;
 
-// V2.0.0: deletion records for immutable photography snapshots and logical clocks for favorites.
+// V2.0.2: deletion records for immutable photography snapshots and logical clocks for favorites.
 // Old backup formats remain readable. No tombstone expiry: stale backups must not resurrect records.
 const PF120=(()=>{
 const scopes=['projects','profiles','calibrations','environment','colors','shoots'],limit=20000;

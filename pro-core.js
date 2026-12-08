@@ -312,3 +312,28 @@ function bytes(x,cap){if(x==null)return 0;if(!Number.isSafeInteger(x.bytes)||x.b
 function total(head,archive,stage,settings){let j=bytes(head,100*MiB),a=bytes(archive,50*MiB),s=stage?(stage.bytes==null?100*MiB:bytes(stage,100*MiB)):0;return j+a+s+parameterBytes(settings)}
 function allow(before,after){if(!Number.isSafeInteger(before)||!Number.isSafeInteger(after)||before<0||after<0)throw Error('训练容量无效');if(after>HARD&&after>before)throw Error('训练中心合计达到160 MiB安全预算；请先导出并清理不需要的记录，原数据保留');return after}
 return {HARD,SOFT,parameterBytes,total,allow};})();
+
+// V2.0.2: independent qualified evidence, union rather than intersection. No automatic tag writes.
+globalThis.PF202=(()=>{
+ const names={clip:'CLIP',siglip:'SigLIP 2',pose:'Pose Lite',posefull:'Pose Full',poseheavy:'Pose Heavy',anime:'WD ConvNext',swin:'WD SwinV2',face:'Face Landmarker',hand:'Hand Landmarker',detector:'EfficientDet Lite2'};
+ const order=['clip','siglip','poseheavy','posefull','pose','detector','face','hand','anime','swin'];
+ const key=(g,t)=>JSON.stringify([g,t]);
+ const posture=['站姿','坐姿','蹲姿','跪姿','躺姿','趴姿'];
+ function rows(item,e,catalog,extra=[],legacy=[],allowed=()=>true){
+  const out=new Map();function add(r,source,model){if(!r||!catalog[r.g]?.includes(r.tag)||!Number.isFinite(r.score)||Math.abs(r.score)>1||item.aiBlocked?.[key(r.g,r.tag)]||item.tags?.[r.g]?.includes(r.tag)||!source||!allowed(r,source,model))return;
+   const k=key(r.g,r.tag),old=out.get(k)||{g:r.g,tag:r.tag,source,score:r.score,evidence:[],modelIds:[],sources:[],reviewOnly:true,autoApply:false};
+   if(!old.evidence.includes(source))old.evidence.push(source);if(model&&!old.modelIds.includes(model))old.modelIds.push(model);if(!old.sources.some(v=>v.source===source))old.sources.push({source,score:r.score});if(r.conflict)old.conflict=true;out.set(k,old);
+  }
+  for(const id of order){const v=e[id];if(!v)continue;const source=names[id];for(const r of [...(Array.isArray(v.suggestions)?v.suggestions:[]),...(Array.isArray(v.r9Suggestions)?v.r9Suggestions:[])])add(r,source,id);for(const r of (Array.isArray(v.compatSuggestions)?v.compatSuggestions:[]))add(r,source+' · 兼容',id);
+   if(id==='clip'||id==='siglip'){const t=PF_PRECISION.typeResult(v.typeRows,PF110.profile.type[id],true);if(t)add({g:'图片类型',tag:t.tag,score:t.score},source,id)}
+   if(id==='detector'&&Array.isArray(v.people)){const n=PF_PRECISION.validPeople(v.people,PF110.profile.models.detector).length;if(n)add({g:'人数',tag:n===1?'单人':n===2?'双人':'多人',score:.7},source,id)}
+  }
+  for(const r of extra){if(Array.isArray(r.evidence)&&r.evidence.length){for(const v of r.evidence)add(r,v)}else add(r,r.source||'个人参数')}
+  for(const r of legacy){if(!r||out.has(key(r.g,r.tag)))continue;const ss=(Array.isArray(r.evidence)&&r.evidence.length?r.evidence:[r.source]).filter(Boolean);for(const s of ss){const matched=Object.entries(names).find(([id,n])=>s===n||s.startsWith(n+' '));if(matched&&e[matched[0]])continue;add(r,'旧记录 · '+s)}}
+  const a=[...out.values()];const exclusive=[...Object.entries(PF110.config.candidatePolicy).filter(([,v])=>v.exclusive).map(([g])=>[g]),['图片类型'],['姿势',posture],['景别'],['人数'],['光线',['硬光','柔光']],['场景',['室内','室外']]];
+  for(const [g,ts] of exclusive){const rr=a.filter(r=>r.g===g&&(!ts||ts.includes(r.tag)));const confirmed=(item.tags?.[g]||[]).filter(t=>!ts||ts.includes(t));if(new Set([...rr.map(r=>r.tag),...confirmed]).size>1)rr.forEach(r=>r.conflict=true)}
+  for(const [g,none] of [['道具','无道具'],['环境依赖','无设施依赖']]){const rr=a.filter(r=>r.g===g),tags=[...rr.map(r=>r.tag),...(item.tags?.[g]||[])];if(tags.includes(none)&&new Set(tags).size>1)rr.forEach(r=>r.conflict=true)}
+  return a.sort((a,b)=>b.modelIds.length-a.modelIds.length||a.g.localeCompare(b.g,'zh')||a.tag.localeCompare(b.tag,'zh'));
+ }
+ return {names,order,rows};
+})();

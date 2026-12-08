@@ -173,7 +173,7 @@ function rawPreview(read,w,h,pat,blackAt,normalize,options,orientation,asShotGai
 
 const api={neutral,retest,gel,chart,preview,raw,lin,singleColorMatrix,estimateWhiteCCT};root.PF118=Object.freeze(api);if(typeof module==='object'&&module.exports)module.exports={...module.exports,PF118:api};})(globalThis);
 
-// V2.0.0: portable calibration snapshots, revalidate raw measurements on restore.
+// V2.0.2: portable calibration snapshots, revalidate raw measurements on restore.
 (function(root){'use strict';
 const n=(v,a,b)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<a||v>b)throw Error('色彩档案数值无效');return v};
 const t=(v,max)=>{if(typeof v!=='string'||!v.trim()||v.length>max)throw Error('色彩档案文字无效');return v.trim()};
@@ -195,7 +195,7 @@ const api=Object.freeze({catalog,match});root.PF122Gel=api;if(typeof module==='o
 // Dedicated local RAW worker: same versioned asset, no network or model dependencies.
 if(typeof DedicatedWorkerGlobalScope!=='undefined'&&globalThis instanceof DedicatedWorkerGlobalScope){
  let source=null;
- globalThis.onmessage=({data:m})=>{try{if(m.revision!=='1347')throw Error('RAW线程版本不一致');if(m.buffer instanceof ArrayBuffer)source=m.buffer;if(!source)throw Error('未加载DNG');const result=PF118.raw(source,m.options);postMessage({revision:'1347',id:m.id,result},[result.preview.pixels.buffer]);}catch(e){source=null;postMessage({revision:'1347',id:m.id,error:e.message});}};
+ globalThis.onmessage=({data:m})=>{try{if(m.revision!=='1349')throw Error('RAW线程版本不一致');if(m.buffer instanceof ArrayBuffer)source=m.buffer;if(!source)throw Error('未加载DNG');const result=PF118.raw(source,m.options);postMessage({revision:'1349',id:m.id,result},[result.preview.pixels.buffer]);}catch(e){source=null;postMessage({revision:'1349',id:m.id,error:e.message});}};
 }
 
 /* RC12: external repeat measurements and user-identified display-space chart patches. */

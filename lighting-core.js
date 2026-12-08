@@ -80,7 +80,7 @@ function merge(a,b){a=state(a);b=state(b);let out=empty();for(const k of ['proje
 const api={make,validate,gear,distances,aimAngles,target,entities,allDistances,projection,unproject,mirror,scaleLights,hssLoss,power,ambient,ev100,luxFor,transmissionLoss,focalFor,combineEV,framing,portable,state,merge,clone};root.PF114=Object.freeze(api);if(typeof module==='object'&&module.exports)module.exports={...module.exports,PF114:api};
 })(globalThis);
 
-// V2.0.0: independent, measured output profiles. No manufacturer values inferred.
+// V2.0.2: independent, measured output profiles. No manufacturer values inferred.
 (function(root){'use strict';
 const n=(v,a,b)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<a||v>b)throw Error('实测参数超出范围');return v};
 const text=(v,max=120)=>{if(typeof v!=='string'||v.length>max)throw Error('实测文字字段无效');return v.trim()};
