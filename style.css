@@ -148,3 +148,5 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 .lt-backup-download { display: inline-block; color: var(--accent); padding: 10px 12px; }
 .lt-backup-filename { overflow-wrap: anywhere; }
+
+#pf122Canvas:not([hidden]) { display: block; width: 100%; max-width: 240px; height: auto; margin: 12px auto; background: #181818; }

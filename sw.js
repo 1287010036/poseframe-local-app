@@ -1,6 +1,6 @@
 // Keep one coherent release active; never activate a partial or mixed offline cache.
 importScripts('./runtime-assets.js');
-const CACHE='poseframe-'+self.PF_VERSION, REV='?v=1288', ASSET_URLS=new Map(self.PF_ASSETS.map(f=>[new URL(f,self.location.href).href,f]));
+const CACHE='poseframe-'+self.PF_VERSION, REV='?v=1347', ASSET_URLS=new Map(self.PF_ASSETS.map(f=>[new URL(f,self.location.href).href,f]));
 async function verifiedFetch(file){
  const expected=self.PF_SHA256?.[file];if(!/^[0-9a-f]{64}$/.test(expected||''))throw Error('离线资源缺少摘要：'+file);
  const res=await fetch(new Request(new URL(file,self.location.href).href,{cache:'reload'}));
@@ -34,6 +34,19 @@ async function pfCacheReady(){
  for(const file of self.PF_ASSETS)if(!await cache.match(file))return false;
  return true;
 }
+// Repair only missing entries using the release's existing digest manifest.
+// No activation and no deletion of the old release or any library data.
+let pfRepairPending=null;
+function pfRepairOfflineCache(){
+ if(!pfRepairPending)pfRepairPending=(async()=>{
+  const cache=await caches.open(CACHE);
+  for(const file of self.PF_ASSETS){
+   if(!await cache.match(file))await cache.put(file,await verifiedFetch(file));
+  }
+  return await pfCacheReady();
+ })().finally(()=>{pfRepairPending=null});
+ return pfRepairPending;
+}
 function pfIsScopedWindow(client){
  if(client?.type!=='window')return false;
  const scope=new URL('./',self.location.href),url=new URL(client.url);
@@ -44,7 +57,12 @@ self.addEventListener('message',e=>{
  if(!port)return;
  if(e.data?.type==='pf-cache-status'){
   e.waitUntil((async()=>{
-   try{port.postMessage({ok:await pfCacheReady(),version:self.PF_VERSION,revision:REV.slice(3)})}
+   try{port.postMessage({ok:await pfCacheReady(),version:self.PF_VERSION,revision:REV.slice(3),canRepair:true})}
+   catch{port.postMessage({ok:false})}
+  })());
+ }else if(e.data?.type==='pf-cache-repair'&&pfIsScopedWindow(e.source)){
+  e.waitUntil((async()=>{
+   try{port.postMessage({ok:await pfRepairOfflineCache()})}
    catch{port.postMessage({ok:false})}
   })());
  }else if(e.data?.type==='pf-activate-update'&&pfIsScopedWindow(e.source)){

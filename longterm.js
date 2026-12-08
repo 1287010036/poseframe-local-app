@@ -4,14 +4,15 @@ let ltDevice='',ltUndo=[],ltTagUndo=null,ltTagJob=null,ltRestoreJob=null,ltPage=
 const ltActive=()=>items.filter(x=>!x.deleted);
 const ltQuality=()=>settings.quality||'balanced';
 function ltBytes(n){return n>=1e9?(n/1e9).toFixed(2)+' GB':(n/1e6).toFixed(1)+' MB'}
-async function ltInit(){for(let x of items)if(Array.isArray(x.ai?.vec))x.ai.vec=Float32Array.from(x.ai.vec);let d=await get('config','device');if(!d){d={id:'device',value:uid()};await put('config',d)}ltDevice=d.value;ltTagUndo=await get('config','tagUndoJob');if(ltTagUndo?.done)ltTagUndo=null;ltTagJob=await get('config','tagJob');if(ltTagJob?.done)ltTagJob=null;ltRestoreJob=await get('config','restoreJob');if(ltRestoreJob?.done)ltRestoreJob=null;settings.quality??='balanced';let s=await get('config','session');if(s){filter=s.filter||{};groupOps=s.ops||{};outer=s.outer||'and';drawHistory=(s.history||[]).filter(id=>find(id)&&!find(id).deleted);drawPos=Math.min(s.pos??-1,drawHistory.length-1);drawCount=s.count||1;drawMode=s.mode||'all';settings.drawStyle=s.style||'random'}if(navigator.storage?.persisted&&!(await navigator.storage.persisted()))navigator.storage.persist?.().catch(()=>{});}
-function ltSession(){if(!ltDevice)return;clearTimeout(ltSessionTimer);ltSessionTimer=setTimeout(()=>put('config',{id:'session',filter,ops:groupOps,outer,history:drawHistory,pos:drawPos,count:drawCount,mode:drawMode,style:settings.drawStyle}).catch(()=>{}),100)}
+async function ltInit(){for(let x of items)if(Array.isArray(x.ai?.vec))x.ai.vec=Float32Array.from(x.ai.vec);let d=await get('config','device');if(!d){d={id:'device',value:uid()};await put('config',d)}ltDevice=d.value;ltTagUndo=await get('config','tagUndoJob');if(ltTagUndo?.done)ltTagUndo=null;ltTagJob=await get('config','tagJob');if(ltTagJob?.done)ltTagJob=null;ltRestoreJob=await get('config','restoreJob');if(ltRestoreJob?.done)ltRestoreJob=null;settings.quality??='balanced';let s=await get('config','session');if(s){filter=s.filter||{};groupOps=s.ops||{};outer=s.outer||'and';quick=['all','liked','untagged'].includes(s.quick)?s.quick:'all';query=typeof s.query==='string'?s.query:'';activeCollection=s.collection&&collections.some(c=>c.id===s.collection&&!c.deleted)?s.collection:null;drawHistory=Array.isArray(s.history)?s.history:[];drawPos=Math.max(-1,Math.min(Number.isInteger(s.pos)?s.pos:-1,drawHistory.length-1));drawBatch=Array.isArray(s.batch)?s.batch.filter(id=>drawHistory.includes(id)):[];drawCount=[1,3,6,9].includes(s.count)?s.count:1;drawMode=['all','liked','untried'].includes(s.mode)?s.mode:'all';settings.drawStyle=s.style||'random';if(s.collection&&!activeCollection)resetDraw();else pfPruneDraw()}if(navigator.storage?.persisted&&!(await navigator.storage.persisted()))navigator.storage.persist?.().catch(()=>{});}
+function ltSession(){if(!ltDevice)return;clearTimeout(ltSessionTimer);ltSessionTimer=setTimeout(()=>put('config',{id:'session',filter,ops:groupOps,outer,quick,query,collection:activeCollection,history:drawHistory,pos:drawPos,batch:drawBatch,count:drawCount,mode:drawMode,style:settings.drawStyle}).catch(()=>{}),100)}
 async function ltPrepare(file,p,quality=ltQuality()){let phash='';let bm,c;try{bm=await pfBitmap(file);c=document.createElement('canvas');c.width=9;c.height=8;let cx=c.getContext('2d',{willReadFrequently:true});cx.drawImage(bm,0,0,9,8);let a=cx.getImageData(0,0,9,8).data,gray=i=>a[i*4]*.299+a[i*4+1]*.587+a[i*4+2]*.114;for(let y=0;y<8;y++)for(let x=0;x<8;x++)phash+=gray(y*9+x)>gray(y*9+x+1)?'1':'0';let max=PF_LONG.tiers[quality];if(!max||!/^image\/(jpeg|png)$/i.test(file.type))return {blob:file,phash,w:p.w,h:p.h};let mime='image/jpeg';if(file.type==='image/png'){let info=await ltPngInfo(file);if(info.animated||!info.valid)return {blob:file,phash,w:p.w,h:p.h};if(info.alpha)mime='image/png';} // preserve alpha/animated formats rather than silently flattening
 if(Math.max(p.w,p.h)<=max&&file.size<600000)return {blob:file,phash,w:p.w,h:p.h};let scale=Math.min(1,max/Math.max(p.w,p.h));c.width=Math.max(1,Math.round(p.w*scale));c.height=Math.max(1,Math.round(p.h*scale));c.getContext('2d').drawImage(bm,0,0,c.width,c.height);let b=await pfEncodeCanvas(c,mime,quality==='high'?.90:quality==='small'?.73:.83);return b&&b.size<file.size?{blob:b,phash,w:c.width,h:c.height}:{blob:file,phash,w:p.w,h:p.h};}catch{return {blob:file,phash,w:p.w,h:p.h}}finally{bm?.close?.();if(c)c.width=c.height=0}}
 async function ltTrash(ids){if(busy||pfJob)return toast('请先结束任务');busy=true;let before=[];try{for(let id of ids){let x=find(id);if(!x||x.deleted)continue;let next={...x,deleted:Date.now()};await put('items',next);Object.assign(x,next);before.push(id);selected.delete(id)}toast('已移至最近删除，可恢复')}finally{ltUndo=before;busy=false;closeViewer();sheet=null;document.querySelector('.overlay')?.remove();render()}}
 async function ltRestore(ids){if(busy||pfJob)return toast('请先结束任务');busy=true;let restored=0;try{for(let id of ids){let x=find(id);if(x?.deleted&&!x.purged&&(await get('assets',id))?.original?.size){let next={...x,deleted:0};await put('items',next);Object.assign(x,next);restored++}}toast(restored?'已恢复 '+restored+' 张':'没有可恢复图片')}finally{busy=false;render()}}
-async function ltStorage(){let stats={image:0,thumb:0,original:0,meta:0,count:0};for(let x of items){let a=await get('assets',x.id);stats.image+=a?.original?.size||0;stats.thumb+=a?.thumb?.size||0;stats.original+=a?.retained?.size||0;stats.meta+=new Blob([JSON.stringify(ltBackupRow(x),(k,v)=>ArrayBuffer.isView(v)?Array.from(v):v)]).size;stats.count++}let est=await navigator.storage?.estimate?.();let persisted=await navigator.storage?.persisted?.();ltStats={...stats,est,persisted};if(page==='settings')render()}
-function ltPanel(){let st=ltStats,days=settings.lastBackup?Math.floor((Date.now()-settings.lastBackup)/86400000):null;return `<div class="panel settings-list"><h2>存储与图库安全</h2><p class="muted">${ltActive().length} 张参考 · ${items.length-ltActive().length} 张最近删除 · ${days===null?'尚未记录备份':days+' 天前生成备份'}</p><div class="field"><label>导入质量</label><select id="ltQuality">${[['original','原图'],['high','超高清 · 2560px'],['balanced','均衡 · 1920px'],['small','节省 · 1280px']].map(([v,l])=>`<option value="${v}" ${ltQuality()===v?'selected':''}>${l}</option>`).join('')}</select></div><label class="switchrow">同时保留原图<input type="checkbox" id="ltKeep" ${settings.keepOriginal?'checked':''}></label><p class="muted">JPEG/静态PNG按所选质量缩小，透明PNG保留透明通道；动图及其他格式先保留原文件。开启保留原图会增加占用。</p>${st?`<p>参考图 ${ltBytes(st.image)} · 缩略图 ${ltBytes(st.thumb)} · 保留原图 ${ltBytes(st.original)} · 元数据估算 ${ltBytes(st.meta)}</p><p class="muted">系统站点占用 ${st.est?ltBytes(st.est.usage):'未知'} · 持久存储 ${st.persisted?'已授予':'未授予或未知'}</p>`:''}${globalThis.Capacitor?.Plugins?.PoseFrameShare?btn('重试未完成的分享导入','ltRetryShare','upload')+btn('清理未完成的分享暂存','ltDiscardShares','trash'):''}${btn('统计实际空间','ltStorage','info')}${btn('压缩已有JPEG/PNG','ltCompress','images')}${btn('清理缩略图与临时导出','ltClean','trash')}${btn('最近删除与恢复','ltTrashList','trash')}${btn('撤销上次删除','ltUndo','left')}${btn('撤销上次批量标签操作','ltUndoTags','left')}${ltTagJob?`<p class="muted">有未结束的批量标签任务（已提交记录保留）。</p>${btn('继续上次批量标签任务','ltResumeTags','check')}${btn('结束任务（保留已修改图片）','ltDiscardTagJob','close')}`:''}${btn('视觉重复候选','ltDuplicates','images')}${btn('完整分卷备份','ltBackup','download')}${btn('按日期增量导出','ltDelta','download')}${ltRestoreJob?`<p class="muted">未完成备份恢复：图片 ${ltRestoreJob.pos}/${ltRestoreJob.total}，合集 ${ltRestoreJob.collectionPos}/${ltRestoreJob.collectionTotal}。请重新选择原来的全部分卷。</p>${btn('继续备份恢复（重新选择全部分卷）','restore','upload')}${btn('结束备份恢复（保留已提交内容）','ltDiscardRestore','close')}`:btn('导入备份（可多选分卷）','restore','upload')}${btn('标签合并、别名及模板','ltTags','tags')}</div>`}
+let ltStoragePending=false;
+async function ltStorage(){if(ltStoragePending)return toast('正在统计实际空间，请稍候');ltStoragePending=true;ltStats=null;const refresh=()=>{if(page==='settings'&&!busy&&!pfJob&&!sheet&&!viewer&&!pfEditActive){const panel=document.getElementById('ltStoragePanel');if(panel)panel.outerHTML=ltPanel()}};refresh();try{let stats={image:0,thumb:0,original:0,meta:0,count:0};for(let x of items){let a=await get('assets',x.id);stats.image+=a?.original?.size||0;stats.thumb+=a?.thumb?.size||0;stats.original+=a?.retained?.size||0;stats.meta+=new Blob([JSON.stringify(ltBackupRow(x),(k,v)=>ArrayBuffer.isView(v)?Array.from(v):v)]).size;stats.count++}let est=await navigator.storage?.estimate?.();let persisted=await navigator.storage?.persisted?.();ltStats={...stats,est,persisted};}catch(e){ltStats=null;toast('空间统计失败：'+e.message)}finally{ltStoragePending=false;refresh()}}
+function ltPanel(){let st=ltStats,days=settings.lastBackup?Math.floor((Date.now()-settings.lastBackup)/86400000):null;return `<div id="ltStoragePanel" class="panel settings-list"><h2>存储与图库安全</h2><p class="muted">${ltActive().length} 张参考 · ${items.length-ltActive().length} 张最近删除 · ${days===null?'尚未记录备份':days+' 天前生成备份'}</p><div class="field"><label>导入质量</label><select id="ltQuality">${[['original','原图'],['high','超高清 · 2560px'],['balanced','均衡 · 1920px'],['small','节省 · 1280px']].map(([v,l])=>`<option value="${v}" ${ltQuality()===v?'selected':''}>${l}</option>`).join('')}</select></div><label class="switchrow">同时保留原图<input type="checkbox" id="ltKeep" ${settings.keepOriginal?'checked':''}></label><p class="muted">JPEG/静态PNG按所选质量缩小，透明PNG保留透明通道；动图及其他格式先保留原文件。开启保留原图会增加占用。</p>${st?`<p>参考图 ${ltBytes(st.image)} · 缩略图 ${ltBytes(st.thumb)} · 保留原图 ${ltBytes(st.original)} · 元数据估算 ${ltBytes(st.meta)}</p><p class="muted">系统站点占用 ${st.est?ltBytes(st.est.usage):'未知'} · 持久存储 ${st.persisted?'已授予':'未授予或未知'}</p>`:''}${globalThis.Capacitor?.Plugins?.PoseFrameShare?btn('重试未完成的分享导入','ltRetryShare','upload')+btn('清理未完成的分享暂存','ltDiscardShares','trash'):''}${btn('统计实际空间','ltStorage','info')}${btn('压缩已有JPEG/PNG','ltCompress','images')}${btn('清理缩略图与临时导出','ltClean','trash')}${btn('最近删除与恢复','ltTrashList','trash')}${btn('撤销上次删除','ltUndo','left')}${btn('撤销上次批量标签操作','ltUndoTags','left')}${ltTagJob?`<p class="muted">有未结束的批量标签任务（已提交记录保留）。</p>${btn('继续上次批量标签任务','ltResumeTags','check')}${btn('结束任务（保留已修改图片）','ltDiscardTagJob','close')}`:''}${btn('视觉重复候选','ltDuplicates','images')}${btn('完整分卷备份','ltBackup','download')}${btn('按日期增量导出','ltDelta','download')}${ltRestoreJob?`<p class="muted">未完成备份恢复：图片 ${ltRestoreJob.pos}/${ltRestoreJob.total}，合集 ${ltRestoreJob.collectionPos}/${ltRestoreJob.collectionTotal}。请重新选择原来的全部分卷。</p>${btn('继续备份恢复（重新选择全部分卷）','restore','upload')}${btn('结束备份恢复（保留已提交内容）','ltDiscardRestore','close')}`:btn('导入备份（可多选分卷）','restore','upload')}${btn('标签合并、别名及模板','ltTags','tags')}</div>`}
 function ltSheet(){if(sheet.type==='ltTrash'){return ['最近删除',items.filter(x=>x.deleted&&!x.purged).slice(0,100).map(x=>`<div class="row wrap"><span class="grow">${esc(x.name)}</span>${btn('恢复','ltRecover:'+q(x.id),'check','small')}</div>`).join('')||'<p>没有已删除图片</p>',btn('恢复全部','ltRecoverAll','check')+btn('释放全部已删除图片的文件','ltPurge','trash')]}
 if(sheet.type==='ltDuplicates')return ['视觉重复候选',(sheet.scan?`<p class="muted">${esc(sheet.scan)}</p>`:'')+((sheet.pairs||[]).map(([a,b,d])=>`<div class="panel"><div class="drawbatch">${[a,b].map(id=>`<button data-act="open:${q(id)}"><img data-asset="${esc(id)}" data-kind="t" alt="候选图"></button>`).join('')}</div><small>差异 ${d}/64，仅供人工判断</small>${btn('移除第二张','ltDrop:'+q(b),'trash','small')}</div>`).join('')||'<p>本次检查未发现候选（只检查具有有效视觉指纹的图片）</p>'),''];
 if(sheet.type==='ltTags')return ['标签工具',`<p>标签格式：分类/标签。例如 姿势/站姿。</p>${btn('合并 / 重命名标签','ltMerge','tags')}${btn('批量移除选中图的标签','ltBatchRemove','tags')}${btn('设置搜索别名','ltAlias','search')}${btn('保存当前筛选为模板','ltTemplate','bookmark')}${Object.keys(settings.templates||{}).map(n=>btn(n,'ltUse:'+q(n),'bookmark')).join('')}`,''];
@@ -105,14 +106,20 @@ function ltBackupCheckCancelled(job){
  if(job.cancelled)throw Error('已取消本次备份');
 }
 async function ltBackupPartEntries(job){
- const xrows=job.parts[job.part].map(row=>ltBackupRow(find(row.id)));
+ const rows=job.parts[job.part],xrows=rows.map(row=>{
+  const x=find(row.id);if(!x||!pfSameVersion(x,row.version))throw Error('备份期间图库记录已改变，请结束并重新生成全部分卷');return ltBackupRow(x);
+ });
  const m={format:'poseframe',version:2,batch:job.batch,part:job.part+1,total:job.parts.length,
-          incremental:!!job.since,items:xrows,assetSha256:{},
+          incremental:job.since!==null,items:xrows,assetSha256:{},
           collections:job.part===0?collections:[],settings:job.part===0?ltBackupSettings():{}};
  const entries=[];
- for(const x of xrows){
-  ltBackupCheckCancelled(job);
+ for(let i=0;i<xrows.length;i++){
+  const x=xrows[i],row=rows[i];ltBackupCheckCancelled(job);
   const a=await get('assets',x.id);
+  if(row.assetRevision!==a?.assetRevision||row.version?._pfWrite||row.version?.rev){
+   const stored=await get('items',x.id);
+   if(row.assetRevision!==a?.assetRevision||!pfSameVersion(stored,row.version))throw Error('备份期间图库记录或图片文件已改变，请结束并重新生成全部分卷');
+  }
   if(!a?.original?.size&&!x.deleted)throw Error('缺少图片 '+x.name);
   for(const [k,blob] of [['images',a?.original],['thumbs',a?.thumb],['retained',a?.retained]]){
    if(!blob)continue;
@@ -176,7 +183,7 @@ async function ltPrepareMultipartVolume(job){
  }
  render();
 }
-async function ltBackup(since=0){
+async function ltBackup(since=null){
  if(ltMultipartBackup){page='settings';render();window.scrollTo?.(0,0);return}
  if(busy||pfJob||ltRestoreJob||ltTagJob||pfEditActive||
     (typeof ltShareBusy!=='undefined'&&ltShareBusy))return toast('请先结束当前任务');
@@ -184,11 +191,11 @@ async function ltBackup(since=0){
  busy=true;
  try{
   const rows=[];
-  for(const x of items.filter(x=>!since||Math.max(x.changed||0,x.updated||0,x.added||0)>=since)){
+  for(const x of items.filter(x=>since===null||Math.max(x.changed||0,x.updated||0,x.added||0)>=since)){
    const a=await get('assets',x.id);
    if(!a?.original?.size&&!x.deleted)throw Error('缺少图片 '+x.name);
    const metadata=new Blob([JSON.stringify(ltBackupRow(x),ltBackupJson)]).size;
-   rows.push({id:x.id,bytes:(a?.original?.size||0)+(a?.thumb?.size||0)+(a?.retained?.size||0)+metadata+512});
+   rows.push({id:x.id,version:{_pfWrite:x._pfWrite,rev:pfCopy(x.rev)},assetRevision:a?.assetRevision,bytes:(a?.original?.size||0)+(a?.thumb?.size||0)+(a?.retained?.size||0)+metadata+512});
   }
   const job={parts:PF_LONG.parts(rows),batch:uid(),part:0,since};
   if(job.parts.length>1){
@@ -199,7 +206,10 @@ async function ltBackup(since=0){
    return;
   }
   await pfSaveZip(await ltBackupPartEntries(job),ltBackupName(job));
-  if(!since){settings.lastBackup=Date.now();await saveSettings()}
+  if(since===null){
+   if(!confirm('请核对文件已完整保存。确认已保存本次完整备份？取消将保留上次备份日期。'))return toast('文件保存未确认，未更新完整备份日期');
+   settings.lastBackup=Date.now();await saveSettings();
+  }
   toast('文件已生成，请核对保存结果');
  }catch(e){
   if(ltMultipartBackup)ltReleaseBackupVolume(ltMultipartBackup);
@@ -270,7 +280,7 @@ async function ltMultipartAction(action){
   }
   job.phase='finishing';
   try{
-   if(!job.since){settings.lastBackup=Date.now();await saveSettings()}
+   if(job.since===null){settings.lastBackup=Date.now();await saveSettings()}
    ltEndMultipart(job,`已确认保存全部 ${job.parts.length} 卷`);
   }catch(e){
    job.phase='ready';
@@ -316,7 +326,18 @@ async function ltRebindCollections(mapping){
 }
 async function ltFinishRestore(next){const job=ltRestoreJob;await writeTx(['config'],(t,abort)=>ltRestoreGuard(t,abort,job,st=>pfSettingsTx(t,abort,next,()=>st.put({id:'restoreJob',done:true}))));settings=next;pfCommittedSettings=pfCopy(next);ltRestoreJob=null}
 async function ltDiscardRestore(){if(busy||!ltRestoreJob||!confirm('结束备份恢复？已经提交的图片及合集不会自动撤销。'))return;busy=true;try{await ltRebindCollections(ltKnownAliases());const next=pfCopy(settings),known=typeof allKnownCats==='function'?allKnownCats():cats();for(const x of items)for(const [g,ts] of Object.entries(x.tags||{})){if(!ltSafeKey(g)||!Array.isArray(ts))continue;const missing=ts.filter(t=>ltSafeKey(t)&&!(known[g]||[]).includes(t)&&!(next.hidden[g]||[]).includes(t));if(missing.length){next.custom[g]=[...new Set([...(next.custom[g]||[]),...missing])];known[g]=[...new Set([...(known[g]||[]),...missing])]}}await ltFinishRestore(next)}finally{busy=false;render()}}
-async function ltImport(files){if(busy||pfJob||ltTagJob)return toast('请先结束当前任务（含未完成标签任务）');if(!files.length)return;busy=true;let committed=0;try{let packs=[];for(let f of files){let e=await readZip(f),m=await ltBackupManifest(e);ltNormalizeLegacyVectors(m);if(m.format!=='poseframe'||![1,2].includes(m.version)||!Array.isArray(m.items))throw Error('不支持的图库版本');packs.push({e,m,digest:await PF_PRO.sha256Blob(f)})}const order=packs.map(p=>p.digest),identity=JSON.stringify([...order].sort());if(new Set(order).size!==order.length)throw Error('重复选择了同一备份文件');if(ltRestoreJob){if(ltRestoreJob.identity!==identity)throw Error('分卷与未完成任务不同，请选择原来的全部分卷或结束旧任务');const sequence=ltRestoreJob.order;if(!Array.isArray(sequence)||JSON.stringify([...sequence].sort())!==identity)throw Error('备份恢复分卷顺序检查点无效');const byHash=new Map(packs.map(p=>[p.digest,p]));packs=sequence.map(d=>byHash.get(d))}let groups=new Map();for(let {m} of packs){if(m.version!==2)continue;let g=groups.get(m.batch)||{total:m.total,incremental:!!m.incremental,parts:new Set(),ids:new Set(),collectionIds:new Set()};if(typeof m.batch!=='string'||!m.batch||!Number.isInteger(m.total)||m.total<1||!Number.isInteger(m.part)||m.part<1||m.part>m.total||g.total!==m.total||g.incremental!==!!m.incremental||(m.incremental!==undefined&&typeof m.incremental!=='boolean')||g.parts.has(m.part))throw Error('无效或重复分卷');g.parts.add(m.part);for(const x of m.items){if(g.ids.has(x?.id))throw Error('同一批次重复图片记录');g.ids.add(x?.id)}if(Array.isArray(m.collections))for(const c of m.collections){if(g.collectionIds.has(c?.id))throw Error('同一批次重复合集记录');g.collectionIds.add(c?.id)}groups.set(m.batch,g)}for(let {m} of packs)if(m.version===2&&groups.get(m.batch).parts.size!==m.total)throw Error('分卷不完整，请一次选择全部分卷');let total=packs.reduce((n,p)=>n+p.m.items.length,0);if(!confirm(ltRestoreJob?`继续未完成恢复？已提交 ${ltRestoreJob.pos}/${total} 条图片记录。`:`合并 ${total} 条记录？不会清空现有图库。`))return;for(let {e,m} of packs){ltValidateBackupMeta(m);if(m.assetSha256){const ids=new Set(m.items.map(x=>x.id));const actual=[...e.keys()].filter(n=>/^(images|thumbs|retained)\//.test(n)).sort(),expected=Object.keys(m.assetSha256).sort();if(actual.length!==expected.length||actual.some((v,i)=>v!==expected[i]||!ids.has(v.slice(v.indexOf('/')+1))))throw Error('图片 SHA256 清单与文件不符')}}
+function ltRequireCompleteVolumes(groups){
+ for(const {parts,total} of groups.values()){
+  if(parts.size===total)continue;
+  const missing=[];
+  // Report only a few examples, even for a manifest declaring many volumes.
+  for(let part=1;part<=total&&missing.length<6;part++)if(!parts.has(part))missing.push(part);
+  const others=missing.length<total-parts.size?'等':'';
+  const mixed=groups.size>1?'所选文件含多个批次。':'';
+  throw Error(mixed+`分卷不完整，已选 ${parts.size}/${total} 卷，缺第 ${missing.join('、')} 卷${others}。请补齐该批次的分卷`);
+ }
+}
+async function ltImport(files){if(busy||pfJob||ltTagJob)return toast('请先结束当前任务（含未完成标签任务）');if(!files.length)return;busy=true;let committed=0;try{let packs=[];for(let f of files){let e=await readZip(f),m=await ltBackupManifest(e);ltNormalizeLegacyVectors(m);if(m.format!=='poseframe'||![1,2].includes(m.version)||!Array.isArray(m.items))throw Error('不支持的图库版本');packs.push({e,m,digest:await PF_PRO.sha256Blob(f)})}const order=packs.map(p=>p.digest),identity=JSON.stringify([...order].sort());if(new Set(order).size!==order.length)throw Error('重复选择了同一备份文件');if(ltRestoreJob){if(ltRestoreJob.identity!==identity)throw Error('分卷与未完成任务不同，请选择原来的全部分卷或结束旧任务');const sequence=ltRestoreJob.order;if(!Array.isArray(sequence)||JSON.stringify([...sequence].sort())!==identity)throw Error('备份恢复分卷顺序检查点无效');const byHash=new Map(packs.map(p=>[p.digest,p]));packs=sequence.map(d=>byHash.get(d))}let groups=new Map();for(let {m} of packs){if(m.version!==2)continue;let g=groups.get(m.batch)||{total:m.total,incremental:!!m.incremental,parts:new Set(),ids:new Set(),collectionIds:new Set()};if(typeof m.batch!=='string'||!m.batch||!Number.isSafeInteger(m.total)||m.total<1||!Number.isSafeInteger(m.part)||m.part<1||m.part>m.total||g.total!==m.total||g.incremental!==!!m.incremental||(m.incremental!==undefined&&typeof m.incremental!=='boolean')||g.parts.has(m.part))throw Error('无效或重复分卷');g.parts.add(m.part);for(const x of m.items){if(g.ids.has(x?.id))throw Error('同一批次重复图片记录');g.ids.add(x?.id)}if(Array.isArray(m.collections))for(const c of m.collections){if(g.collectionIds.has(c?.id))throw Error('同一批次重复合集记录');g.collectionIds.add(c?.id)}groups.set(m.batch,g)}ltRequireCompleteVolumes(groups);let total=packs.reduce((n,p)=>n+p.m.items.length,0);if(!confirm(ltRestoreJob?`继续未完成恢复？已提交 ${ltRestoreJob.pos}/${total} 条图片记录。`:`合并 ${total} 条记录？不会清空现有图库。`))return;for(let {e,m} of packs){ltValidateBackupMeta(m);if(m.assetSha256){const ids=new Set(m.items.map(x=>x.id));const actual=[...e.keys()].filter(n=>/^(images|thumbs|retained)\//.test(n)).sort(),expected=Object.keys(m.assetSha256).sort();if(actual.length!==expected.length||actual.some((v,i)=>v!==expected[i]||!ids.has(v.slice(v.indexOf('/')+1))))throw Error('图片 SHA256 清单与文件不符')}}
 ltPreflightIdentities(packs);
 const imageSizes=new WeakMap();
 for(let {e,m} of packs)for(let x of m.items){if(!x||typeof x.id!=='string'||!x.id||x.id.length>150||x.id in Object.prototype||/[\\/]/.test(x.id)||!x.tags||typeof x.tags!=='object'||Array.isArray(x.tags)||(!x.deleted&&!e.has('images/'+x.id)))throw Error('记录不完整');for(let k of ['images','thumbs','retained'])if(e.has(k+'/'+x.id)){const name=k+'/'+x.id,expected=m.assetSha256?m.assetSha256[name]:undefined;if(m.assetSha256&&!/^[a-f0-9]{64}$/.test(expected||''))throw Error('图片文件 SHA256 不匹配：'+name);if(k==='images')imageSizes.set(x,await ltVerifyBackupImage(e,name,expected,x.type||'image/jpeg'));
@@ -327,23 +348,134 @@ await ltRebindCollections(mapping);
 for(let c of incomingCollections){if(collectionPos++<ltRestoreJob.collectionPos)continue;if(typeof c.id!=='string'||typeof c.name!=='string'||!Array.isArray(c.ids))continue;ltRemapCollection(c,mapping);let old=collections.find(y=>y.id===c.id),merged=PF_LONG.mergeCollection(old,c);await ltRestoreWrite('collections',merged,null,'collectionPos');if(old)collections[collections.indexOf(old)]=merged;else collections.push(merged)}const known=typeof allKnownCats==='function'?allKnownCats():cats();for(const x of items)for(const [g,ts] of Object.entries(x.tags||{}))if(ltSafeKey(g)&&Array.isArray(ts))for(const tag of ts)if(ltSafeKey(tag)&&!(known[g]||[]).includes(tag)&&!(nextSettings.hidden[g]||[]).includes(tag)){nextSettings.custom[g]=[...new Set([...(nextSettings.custom[g]||[]),tag])];known[g]=[...new Set([...(known[g]||[]),tag])]}await ltFinishRestore(nextSettings);toast('合并完成')}catch(e){toast('导入停止：'+e.message+'；已提交 '+(ltRestoreJob?.pos??committed)+' 条图片记录，已提交内容保留。若有未完成任务，请重新选择原分卷继续')}finally{busy=false;render()}}
 // A durable plan and a small cursor. Each row and cursor commit in one IDB transaction.
 async function ltStartAddTagJob(list,pending){if(ltTagJob)throw Error('已有未完成的标签任务');const tags=pfCopy(pending),undo=ltMakeUndo(list);const job={id:'tagJob',jobId:uid(),undoId:undo.jobId,kind:'add',tags,rows:list.map(x=>({id:x.id,_pfWrite:x._pfWrite,rev:pfCopy(x.rev)}))};await ltCreateTagJob(job,undo);return ltRunTagJob()}
-async function ltStartTagJob(list,cat,tag,cg,ct,merge){if(ltTagJob)throw Error('已有未完成的标签任务，请先继续或结束');const undo=ltMakeUndo(list),job={id:'tagJob',jobId:uid(),undoId:undo.jobId,cat,tag,cg,ct,merge,rows:list.map(x=>({id:x.id,_pfWrite:x._pfWrite,rev:pfCopy(x.rev)}))};let next=null;if(merge){next=pfCopy(settings);next.custom[cg]??=[];if(!cats()[cg]?.includes(ct)&&!next.custom[cg].includes(ct))next.custom[cg].push(ct);if(next.hidden[cg])next.hidden[cg]=next.hidden[cg].filter(t=>t!==ct)}await ltCreateTagJob(job,undo,next);return ltRunTagJob()}
+async function ltStartTagJob(list,cat,tag,cg,ct,merge){if(ltTagJob)throw Error('已有未完成的标签任务，请先继续或结束');if(!list.length)return toast('没有符合条件的图片，未修改标签或撤销记录');const undo=ltMakeUndo(list),job={id:'tagJob',jobId:uid(),undoId:undo.jobId,cat,tag,cg,ct,merge,rows:list.map(x=>({id:x.id,_pfWrite:x._pfWrite,rev:pfCopy(x.rev)}))};let next=null;if(merge){next=pfCopy(settings);next.custom[cg]??=[];if(!cats()[cg]?.includes(ct)&&!next.custom[cg].includes(ct))next.custom[cg].push(ct);if(next.hidden[cg])next.hidden[cg]=next.hidden[cg].filter(t=>t!==ct)}await ltCreateTagJob(job,undo,next);return ltRunTagJob()}
 function ltExclusiveJob(t,abort,work){const st=t.objectStore('config'),r=st.get('tagJob');r.onsuccess=()=>{try{if(r.result&&!r.result.done)throw Error('已有未完成标签任务，请重新打开图库');const s=st.get('restoreJob');s.onsuccess=()=>{try{if(s.result&&!s.result.done)throw Error('已有未完成备份恢复，请重新打开图库');work(st)}catch(e){abort(e)}}}catch(e){abort(e)}}}
 async function ltCreateTagJob(job,undo,next=null){await writeTx(['config'],(t,abort)=>ltExclusiveJob(t,abort,st=>{const commit=()=>{st.put(undo);st.put(job)};if(next)pfSettingsTx(t,abort,next,commit);else commit()}));if(next){settings=next;pfCommittedSettings=pfCopy(next)}ltTagUndo=undo;ltTagJob=job}
 function ltTagGuard(t,abort,job,pos,work){const st=t.objectStore('config'),r=st.get('tagJob');r.onsuccess=()=>{try{if(!r.result||r.result.done||r.result.jobId!==job.jobId)throw Error('标签任务已被其他页面修改，请重新打开图库');if(pos===null){work(st);return}const c=st.get('tagCursor');c.onsuccess=()=>{try{const saved=c.result?.jobId===job.jobId?c.result.pos:0;if(saved!==pos)throw Error('标签任务检查点已变化，请重新打开图库');work(st)}catch(e){abort(e)}}}catch(e){abort(e)}}}
-async function ltRunTagJob(){const job=ltTagJob;if(!job)return toast('没有未完成的标签任务');if(job.merge&&!cats()[job.cg]?.includes(job.ct))return toast('目标标签不可见，请先恢复该标签或结束任务');const saved=await get('config','tagCursor');let pos=saved?.jobId===job.jobId?saved.pos:0;if(!Number.isInteger(pos)||pos<0||pos>job.rows.length)throw Error('标签任务检查点无效');try{for(;pos<job.rows.length;pos++){const row=job.rows[pos],x=find(row.id);if(!x||!pfSameVersion(x,row))throw Error('待处理记录已变化，请结束任务后重新选择');const next=pfCopy(x);if(job.kind==='add'){for(const [g,ts] of Object.entries(job.tags))for(const t of ts)pfApplyManual(next,g,t,true);if(Object.entries(job.tags).some(([g,ts])=>g!=='收藏状态'&&ts.length))pfApplyManual(next,'收藏状态','待分类',false)}else{if(job.merge)pfApplyManual(next,job.cg,job.ct,true);pfApplyManual(next,job.cat,job.tag,false);}await pfVersionedWrite('items',next,false,['config'],(t,written,abort)=>ltTagGuard(t,abort,job,pos,st=>{st.put({id:'tagCursor',jobId:job.jobId,pos:pos+1});if(ltTagUndo?.jobId&&ltTagUndo.jobId===job.undoId)ltRecordUndo(t,written,pos)}));Object.assign(x,next);pfInvalidate();if(pos%32===31)await PF_PRO.pause()}const nextSettings=pfCopy(settings);let sourceHidden=null;if(job.merge&&!ltActive().some(x=>has(x,job.cat,job.tag))){nextSettings.hidden[job.cat]??=[];if(!nextSettings.hidden[job.cat].includes(job.tag)){nextSettings.hidden[job.cat].push(job.tag);sourceHidden=[job.cat,job.tag]}}const undo=ltTagUndo?.jobId&&ltTagUndo.jobId===job.undoId?{...ltTagUndo,sourceHidden}:null;await writeTx(['config'],(t,abort)=>ltTagGuard(t,abort,job,pos,st=>pfSettingsTx(t,abort,nextSettings,()=>{st.put({id:'tagJob',done:true});if(undo)st.put(undo)})));settings=nextSettings;if(typeof pfCommittedSettings!=='undefined')pfCommittedSettings=pfCopy(settings);if(undo)ltTagUndo=undo;ltTagJob=null;toast(`已更新 ${job.rows.length} 张`)}catch(e){toast('标签任务已停止，已提交 '+pos+' 张；可在设置继续：'+e.message)}finally{render()}}
+async function ltRunTagJob(){const job=ltTagJob;if(!job)return toast('没有未完成的标签任务');if(job.merge&&!cats()[job.cg]?.includes(job.ct))return toast('目标标签不可见，请先恢复该标签或结束任务');const saved=await get('config','tagCursor');let pos=saved?.jobId===job.jobId?saved.pos:0;if(!Number.isInteger(pos)||pos<0||pos>job.rows.length)throw Error('标签任务检查点无效');try{for(;pos<job.rows.length;pos++){const row=job.rows[pos],x=find(row.id);if(!x||!pfSameVersion(x,row))throw Error('待处理记录已变化，请结束任务后重新选择');const next=pfCopy(x);if(job.kind==='add'){for(const [g,ts] of Object.entries(job.tags))for(const t of ts)pfApplyManual(next,g,t,true);if(Object.entries(job.tags).some(([g,ts])=>g!=='收藏状态'&&ts.length))pfApplyManual(next,'收藏状态','待分类',false)}else{if(job.merge)pfApplyManual(next,job.cg,job.ct,true);pfApplyManual(next,job.cat,job.tag,false);}await pfVersionedWrite('items',next,false,['config'],(t,written,abort)=>ltTagGuard(t,abort,job,pos,st=>{st.put({id:'tagCursor',jobId:job.jobId,pos:pos+1});if(ltTagUndo?.jobId&&ltTagUndo.jobId===job.undoId)ltRecordUndo(t,written,pos)}));Object.assign(x,next);pfInvalidate();if(pos%32===31)await PF_PRO.pause()}const nextSettings=pfCopy(settings);let sourceHidden=null;if(job.merge&&!items.some(x=>!x.purged&&has(x,job.cat,job.tag))){nextSettings.hidden[job.cat]??=[];if(!nextSettings.hidden[job.cat].includes(job.tag)){nextSettings.hidden[job.cat].push(job.tag);sourceHidden=[job.cat,job.tag]}}const undo=ltTagUndo?.jobId&&ltTagUndo.jobId===job.undoId?{...ltTagUndo,sourceHidden}:null;await writeTx(['config'],(t,abort)=>ltTagGuard(t,abort,job,pos,st=>pfSettingsTx(t,abort,nextSettings,()=>{st.put({id:'tagJob',done:true});if(undo)st.put(undo)})));settings=nextSettings;if(typeof pfCommittedSettings!=='undefined')pfCommittedSettings=pfCopy(settings);if(undo)ltTagUndo=undo;ltTagJob=null;toast(`已更新 ${job.rows.length} 张`)}catch(e){toast('标签任务已停止，已提交 '+pos+' 张；可在设置继续：'+e.message)}finally{render()}}
 async function ltDiscardTagJob(){if(!ltTagJob)return;if(!confirm('结束剩余任务？已提交的修改不会自动撤销。'))return;const job=ltTagJob;await writeTx(['config'],(t,abort)=>ltTagGuard(t,abort,job,null,st=>st.put({id:'tagJob',done:true})));ltTagJob=null;render()}
-async function ltAction(a,g,t){if(busy||pfJob)return toast('请先结束当前任务');switch(a){case 'ltDiscardRestore':return ltDiscardRestore();case 'ltResumeTags':return ltRunTagJob();case 'ltDiscardTagJob':return ltDiscardTagJob();case 'ltRetryShare':return ltReceiveShare(true);case 'ltDiscardShares':{const p=globalThis.Capacitor?.Plugins?.PoseFrameShare;if(!p?.discard||!confirm('删除所有未完成的分享暂存？未导入的图片需要重新分享，已保存图库不受影响。'))return;ltShareBusy=true;try{await ltShareRequest(()=>p.discard());toast('已清理分享暂存')}finally{ltShareBusy=false}return}case 'ltStorage':return ltStorage();case 'ltCompress':return ltCompress();case 'ltClean':{if(!confirm('清理可重建缩略图和临时导出文件？请先确认已保存备份。'))return;busy=true;assetGeneration++;assetVersions.clear();try{for(let x of items)await pfClearThumb(x.id);let fs=globalThis.Capacitor?.Plugins?.Filesystem;if(fs)await fs.rmdir({path:'exports',directory:'CACHE',recursive:true}).catch(()=>{});for(let u of urls.values())URL.revokeObjectURL(u);urls.clear();if(typeof assetUrlBytes!=='undefined')assetUrlBytes.clear();ltStats=null;toast('缓存已清理，缩略图按需重建')}finally{busy=false;render()}return}case 'ltTrashList':return openSheet('ltTrash');case 'ltUndo':return ltRestore(ltUndo);case 'ltUndoTags':return ltUndoTags();case 'ltRecover':return ltRestore([g]);case 'ltRecoverAll':return ltRestore(items.filter(x=>x.deleted).map(x=>x.id));case 'ltPurge':if(confirm('彻底释放全部最近删除图片的文件？删除记录仍保留用于同步。')){busy=true;try{for(let x of items.filter(x=>x.deleted&&!x.purged)){let next={...x,purged:true};await pfVersionedWrite('items',next,false,['assets'],t=>t.objectStore('assets').delete(x.id));Object.assign(x,next);invalidateAssetUrls(x.id);pfInvalidate()}}finally{busy=false;render()}}return;case 'ltBackup':return ltBackup();case 'ltDelta':{let s=prompt('导出从哪一天开始的变更？格式 YYYY-MM-DD（接收方必须已有完整备份）');if(!s)return;let d=Date.parse(s);if(!Number.isFinite(d))return toast('日期无效');return ltBackup(d)}case 'ltDuplicates':{const current=sheet,startPage=page;busy=true;toast('正在检查视觉重复候选…');try{const r=await PF_LONG.visualDuplicates(items,{stop:()=>sheet!==current||page!==startPage||document.hidden,yieldNow:PF_PRO.pause});if(r.reason==='cancelled'||sheet!==current||page!==startPage||document.hidden)return;const status=r.reason==='complete'?'已完成指纹检查':r.reason==='limit'?'已达到100组候选展示上限，未扫描全部图片':'达到本次比较预算，结果不完整；可先人工处理候选';return openSheet('ltDuplicates',{pairs:r.pairs,scan:`${status} · 已完整检查 ${r.checked}/${r.eligible} 张有指纹的图片。仅供人工判断。`})}finally{busy=false}}case 'ltDrop':return confirm('将第二张移入最近删除？')?ltTrash([g]):undefined;case 'ltTags':return openSheet('ltTags');case 'ltMerge':case 'ltBatchRemove':{let s=prompt('原标签（分类/标签）');if(!s?.includes('/'))return;let [cat,tag]=s.split('/');if(!cats()[cat]?.includes(tag))return toast('标签不存在');let dest=a==='ltMerge'?prompt('目标标签（分类/标签）'):null;if(a==='ltMerge'&&!dest?.includes('/'))return;let [cg,ct]=(dest||'/').split('/');if(dest&&(!cg||!ct||cg.length>100||ct.length>100||cg in Object.prototype||cg==='prototype'))return toast('分类和标签名称最多100字，且不能为空');if(cg===cat&&ct===tag)return;if(!confirm('批量修改标签？人工标记将优先于AI。'))return;let list=ltActive().filter(x=>has(x,cat,tag)&&(a==='ltMerge'||selected.has(x.id)));return ltStartTagJob(list,cat,tag,cg,ct,!!dest)}case 'ltAlias':{let s=prompt('输入别名，例如 冷感');if(!s)return;let t=prompt('匹配现有标签，例如 清冷');if(!t)return;settings.aliases??={};if(s in Object.prototype)return;settings.aliases[s]=t;await saveSettings();return toast('别名已保存')}case 'ltTemplate':{let n=prompt('筛选模板名称');if(!n||n in Object.prototype)return;settings.templates??={};settings.templates[n]={filter:JSON.parse(JSON.stringify(filter)),ops:{...groupOps},outer};await saveSettings();return rerenderSheet()}case 'ltUse':{let z=settings.templates?.[g];if(!z)return;filter=JSON.parse(JSON.stringify(z.filter));groupOps=z.ops;outer=z.outer;resetDraw();sheet=null;page='gallery';return render()}case 'ltCompare':{let ids=selected.size===2?[...selected]:viewer?[viewer.id,viewer.ids.find(id=>id!==viewer.id)]:[];if(ids.length!==2||!ids[1])return toast('请选择两张图进行对比');return openSheet('ltCompare',{ids})}case 'ltGrid':if(viewer){viewer.grid=!viewer.grid;renderViewer();loadImages()}return;case 'ltPose':if(viewer){viewer.pose=!viewer.pose;renderViewer();loadImages()}return;case 'ltPage':ltPage=Math.max(0,ltPage+Number(g));render();window.scrollTo?.(0,0);return;case 'ltRelax':delete filter[g];resetDraw();ltPage=0;return render();}}
+function ltLocalBackupStart(text){
+ const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
+ if(!match)return null;
+ const [year,month,day]=match.slice(1).map(Number);
+ if(year<1)return null;
+ // Date normalizes overflow. Compare each component to reject impossible dates.
+ const date=new Date(2000,0,1);
+ date.setFullYear(year,month-1,day);
+ date.setHours(0,0,0,0);
+ if(date.getFullYear()!==year||date.getMonth()+1!==month||date.getDate()!==day)return null;
+ return date.getTime();
+}
+function ltPromptIncrementalBackup(){
+ const text=prompt('从哪一天开始导出？输入本机日期 YYYY-MM-DD（接收方需已有完整备份）');
+ if(text===null)return;
+ const start=ltLocalBackupStart(text);
+ if(start===null)return toast('日期无效。请输入真实日期，格式 YYYY-MM-DD。');
+ return ltBackup(start);
+}
+async function ltAction(a,g,t){if(busy||pfJob)return toast('请先结束当前任务');switch(a){case 'ltDiscardRestore':return ltDiscardRestore();case 'ltResumeTags':return ltRunTagJob();case 'ltDiscardTagJob':return ltDiscardTagJob();case 'ltRetryShare':return ltReceiveShare(true);case 'ltDiscardShares':return ltDiscardShares();case 'ltStorage':return ltStorage();case 'ltCompress':return ltCompress();case 'ltClean':{if(!confirm('清理可重建缩略图和临时导出文件？请先确认已保存备份。'))return;busy=true;assetGeneration++;assetVersions.clear();try{for(let x of items)await pfClearThumb(x.id);let fs=globalThis.Capacitor?.Plugins?.Filesystem;if(fs)await fs.rmdir({path:'exports',directory:'CACHE',recursive:true}).catch(()=>{});for(let u of urls.values())URL.revokeObjectURL(u);urls.clear();if(typeof assetUrlBytes!=='undefined')assetUrlBytes.clear();ltStats=null;toast('缓存已清理，缩略图按需重建')}finally{busy=false;render()}return}case 'ltTrashList':return openSheet('ltTrash');case 'ltUndo':return ltRestore(ltUndo);case 'ltUndoTags':return ltUndoTags();case 'ltRecover':return ltRestore([g]);case 'ltRecoverAll':return ltRestore(items.filter(x=>x.deleted).map(x=>x.id));case 'ltPurge':if(confirm('彻底释放全部最近删除图片的文件？删除记录仍保留用于同步。')){busy=true;try{for(let x of items.filter(x=>x.deleted&&!x.purged)){let next={...x,purged:true};await pfVersionedWrite('items',next,false,['assets'],t=>t.objectStore('assets').delete(x.id));Object.assign(x,next);invalidateAssetUrls(x.id);pfInvalidate()}}finally{busy=false;render()}}return;case 'ltBackup':return ltBackup();case 'ltDelta':return ltPromptIncrementalBackup();case 'ltDuplicates':{const current=sheet,startPage=page;busy=true;toast('正在检查视觉重复候选…');try{const r=await PF_LONG.visualDuplicates(items,{stop:()=>sheet!==current||page!==startPage||document.hidden,yieldNow:PF_PRO.pause});if(r.reason==='cancelled'||sheet!==current||page!==startPage||document.hidden)return;const status=r.reason==='complete'?'已完成指纹检查':r.reason==='limit'?'已达到100组候选展示上限，未扫描全部图片':'达到本次比较预算，结果不完整；可先人工处理候选';return openSheet('ltDuplicates',{pairs:r.pairs,scan:`${status} · 已完整检查 ${r.checked}/${r.eligible} 张有指纹的图片。仅供人工判断。`})}finally{busy=false}}case 'ltDrop':return confirm('将第二张移入最近删除？')?ltTrash([g]):undefined;case 'ltTags':return openSheet('ltTags');case 'ltMerge':case 'ltBatchRemove':{let s=prompt('原标签（分类/标签）');if(s===null)return;const parse=v=>{const parts=v.split('/');return parts.length===2&&parts.every(k=>k.trim()&&k.length<=100&&ltSafeKey(k))?parts:null};let source=parse(s);if(!source)return toast('请输入唯一的分类/标签，名称不能为空且最多100字');let [cat,tag]=source;if(!cats()[cat]?.includes(tag))return toast('标签不存在');let dest=a==='ltMerge'?prompt('目标标签（分类/标签）'):null;if(a==='ltMerge'&&dest===null)return;const target=dest===null?['','']:parse(dest);if(!target)return toast('请输入唯一的目标分类/标签，名称不能为空且最多100字');let [cg,ct]=target;if(cg===cat&&ct===tag)return;let list=ltActive().filter(x=>has(x,cat,tag)&&(a==='ltMerge'||selected.has(x.id)));if(!list.length)return toast('没有符合条件的图片，未修改标签或撤销记录');if(!confirm('批量修改标签？人工标记将优先于AI。'))return;return ltStartTagJob(list,cat,tag,cg,ct,!!dest)}case 'ltAlias':{let s=prompt('输入别名，例如 冷感');if(!s)return;let t=prompt('匹配现有标签，例如 清冷');if(!t)return;settings.aliases??={};if(s in Object.prototype)return;settings.aliases[s]=t;await saveSettings();return toast('别名已保存')}case 'ltTemplate':{let n=prompt('筛选模板名称');if(!n||n in Object.prototype)return;settings.templates??={};settings.templates[n]={filter:JSON.parse(JSON.stringify(filter)),ops:{...groupOps},outer};await saveSettings();return rerenderSheet()}case 'ltUse':{let z=settings.templates?.[g];if(!z)return;filter=JSON.parse(JSON.stringify(z.filter));groupOps={...(z.ops||{})};outer=z.outer;resetDraw();sheet=null;document.querySelector('.overlay')?.remove();page='gallery';return render()}case 'ltCompare':{let ids=selected.size===2?[...selected]:viewer?[viewer.id,viewer.ids.find(id=>id!==viewer.id)]:[];if(ids.length!==2||!ids[1])return toast('请选择两张图进行对比');return openSheet('ltCompare',{ids})}case 'ltGrid':if(viewer){viewer.grid=!viewer.grid;renderViewer();loadImages()}return;case 'ltPose':if(viewer){viewer.pose=!viewer.pose;renderViewer();loadImages()}return;case 'ltPage':ltPage=Math.max(0,ltPage+Number(g));render();window.scrollTo?.(0,0);return;case 'ltRelax':delete filter[g];resetDraw();ltPage=0;return render();}}
 function ltRelaxHtml(){let arr=[];for(let g of Object.keys(filter)){let f={...filter};delete f[g];let n=ltActive().filter(x=>match(x,f,groupOps,outer)).length;if(n)arr.push(btn('不限'+g+'（约'+n+'张）','ltRelax:'+q(g),'filter','small'))}return arr.length?`<div class="chips">${arr.join('')}</div>`:''}
 function ltGuide(x){if(!viewer?.grid&&!viewer?.pose)return '';let p=x.ai?.points?.[0]||[],edges=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];return `<svg class="ltGuide" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${viewer.grid?'<path d="M33.33 0V100M66.67 0V100M0 33.33H100M0 66.67H100" stroke="white" stroke-opacity=".7" stroke-width=".3"/>':''}${viewer.pose?edges.filter(([a,b])=>p[a]&&p[b]&&Number.isFinite(p[a].x)&&Number.isFinite(p[b].x)).map(([a,b])=>`<line x1="${100*p[a].x}" y1="${100*p[a].y}" x2="${100*p[b].x}" y2="${100*p[b].y}" stroke="#a8ffb0" stroke-width=".6"/>`).join(''):''}</svg>`}
 function ltPersonal(x,rows,samples=null){if(!settings.pfPersonal||!x.ai?.vec?.length)return rows;const key=x.ai.vecModel||x.ai.done?.clip;let candidates=(samples||ltActive().filter(y=>Object.keys(y.aiManual||{}).length||Object.keys(y.aiBlocked||{}).length).slice(-500)).filter(y=>y.id!==x.id&&y.ai?.vec?.length===x.ai.vec.length&&(y.ai.vecModel||y.ai.done?.clip)===key),scores=new Map();for(const y of candidates){let sim=PF_AI.cosine(x.ai.vec,y.ai.vec);if(sim<.7)continue;for(const [on,dict] of [[1,y.aiManual],[-1,y.aiBlocked]])for(const k of Object.keys(dict||{})){let a=scores.get(k)||[0,0];a[on===1?0:1]=Math.max(a[on===1?0:1],sim);scores.set(k,a)}}let out=rows.slice(),active=cats();for(const [k,[p,n]] of scores){if(p<.82||p-n<.08)continue;let [g,tag]=JSON.parse(k);if(active[g]?.includes(tag))out.push({g,tag,score:p,source:'个人样本'})}return out}
 
 async function ltPngInfo(file){let header=new Uint8Array(await file.slice(0,33).arrayBuffer());if(header.length<33||header[0]!==137||header[1]!==80||header[2]!==78||header[3]!==71)return {valid:false};let alpha=[4,6].includes(header[25]),animated=false,off=8;while(off+12<=file.size){let a=new DataView(await file.slice(off,off+8).arrayBuffer()),len=a.getUint32(0),type=a.getUint32(4);if(off+12+len>file.size)return {valid:false};if(type===0x6163544c)animated=true;if(type===0x74524e53)alpha=true;if(type===0x49444154)break;off+=12+len;}return {valid:true,alpha,animated}}
-let ltShareBusy=false;
+let ltShareBusy=false,ltSharePolling=false,ltShareFailures=0,ltShareRetryAt=0;
+const ltSharePausedTokens=new Set();
+let ltSharePendingWarning='';
 // Native providers may never answer. Bound each bridge call; late replies cannot resume the old JS task.
 async function ltShareRequest(work,ms=30000){let timer;try{return await Promise.race([Promise.resolve().then(work),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('分享读取超时，请重新尝试')),ms)})])}finally{clearTimeout(timer)}}
 async function ltReadSharedFile(plugin,x,timeout=30000,total=600000){const limit=64*1024*1024,deadline=Date.now()+total;let chunks=[],off=0,complete=false;if(!x||typeof x.token!=='string'||!x.token||!Number.isSafeInteger(x.size)||x.size< -1)throw Error('分享图片元数据无效');if(x.size>limit)throw Error('分享图片超过64 MiB');while(off<limit){const remaining=deadline-Date.now();if(remaining<=0)throw Error('分享读取总时限已到');let z=await ltShareRequest(()=>plugin.chunk({token:x.token,offset:off}),Math.min(timeout,remaining));if(typeof z?.data!=='string'||typeof z.eof!=='boolean'||z.data.length>350000)throw Error('分享图片数据块无效');const bytes=Uint8Array.from(atob(z.data),c=>c.charCodeAt(0));if(bytes.length>256*1024||off+bytes.length>limit||x.size>=0&&off+bytes.length>x.size)throw Error('分享图片长度异常');chunks.push(bytes);off+=bytes.length;if(z.eof){complete=true;break}if(x.size>=0&&off===x.size)throw Error('分享图片声明长度与实际内容不符');if(!bytes.length)throw Error('分享图片读取中断')}if(!off||!complete||x.size>=0&&off!==x.size)throw Error('分享图片不完整或超过64 MiB');return new File(chunks,x.name,{type:x.type})}
-async function ltReceiveShare(retry=false){let plugin=globalThis.Capacitor?.Plugins?.PoseFrameShare;if((typeof ltRestoreJob!=='undefined'&&ltRestoreJob)||(typeof ltTagJob!=='undefined'&&ltTagJob)||!plugin||!ltDevice||busy||pfJob||ltShareBusy||(typeof pfEditActive!=='undefined'&&pfEditActive))return;ltShareBusy=true;try{let r=await ltShareRequest(()=>plugin.take({retry:retry===true}));for(let x of r.files||[]){try{const result=await importFiles([await ltReadSharedFile(plugin,x)],true);if(!result||result.fail||result.added+result.restored+result.dup!==1)throw Error('图片未成功保存');await ltShareRequest(()=>plugin.release({token:x.token}))}catch(e){if(typeof plugin.defer==='function')await ltShareRequest(()=>plugin.defer({token:x.token})).catch(()=>{});toast('分享导入未完整结束，可在设置中重试（已保存图片会去重）：'+e.message)}}if(Array.isArray(r.errors)&&r.errors.length)toast('有 '+r.errors.length+' 张分享未能暂存或已损坏：'+r.errors[0])}catch(e){toast('分享读取失败：'+e.message)}finally{ltShareBusy=false;if(typeof pfSchedule==='function')pfSchedule()}}
+function ltCanReceiveShare(){
+ return ltDevice&&!busy&&!pfJob&&!ltShareBusy&&
+  (typeof pfEditActive==='undefined'||!pfEditActive)&&
+  (typeof ltRestoreJob==='undefined'||!ltRestoreJob)&&
+  (typeof ltTagJob==='undefined'||!ltTagJob);
+}
+
+function ltQueueImportWarning(detail){
+ if(!ltSharePendingWarning)ltSharePendingWarning='分享导入未完整结束，可在设置中重试（已保存图片会去重）：'+detail;
+}
+function ltShowPendingShareWarning(){
+ if(!ltSharePendingWarning||document.hidden||!ltCanReceiveShare())return false;
+ const message=ltSharePendingWarning;
+ ltSharePendingWarning='';
+ toast(message);
+ return true;
+}
+
+async function ltDiscardShares(){
+ const plugin=globalThis.Capacitor?.Plugins?.PoseFrameShare;
+ if(!plugin?.discard)return;
+ if(ltSharePolling||!ltCanReceiveShare())return toast('正在检查或接收分享，请稍后再清理');
+ if(!confirm('删除所有未完成的分享暂存？未导入的图片需要重新分享，已保存图库不受影响。'))return;
+ ltShareBusy=true;
+ try{
+  await ltShareRequest(()=>plugin.discard());
+  ltSharePausedTokens.clear();ltSharePendingWarning='';ltShareFailures=0;ltShareRetryAt=0;
+  toast('已清理分享暂存');
+ }catch(e){toast('分享暂存清理未完成：'+e.message)}finally{ltShareBusy=false}
+}
+async function ltReceiveShare(retry=false){
+ const plugin=globalThis.Capacitor?.Plugins?.PoseFrameShare;
+ if(!plugin)return;
+ if(ltSharePolling||document.hidden||!ltCanReceiveShare()){
+  if(retry&&!document.hidden)toast('正在检查或接收分享，请稍后再重试');
+  return;
+ }
+ if(!retry&&(ltShowPendingShareWarning()||Date.now()<ltShareRetryAt))return;
+ ltSharePolling=true;
+ let processing=false,saved=0;
+ try{
+  const result=await ltShareRequest(()=>plugin.take({retry}));
+  if(result.staging)return;
+  ltShareFailures=0;
+  ltShareRetryAt=0;
+  // A user task can start while the bridge is checking its queue. The native
+  // spool retains staged files until we explicitly release them.
+  const errors=Array.isArray(result.errors)?[...result.errors]:[];
+  if(!ltCanReceiveShare()||document.hidden){
+   if(errors.length)ltQueueImportWarning(errors[0]);
+   return;
+  }
+  const files=(result.files||[]).filter(x=>retry||!ltSharePausedTokens.has(x.token));
+  if(!files.length&&!errors.length)return;
+  ltShareBusy=true;
+  processing=true;
+  let duplicates=0;
+  for(const x of files){
+   try{
+    const imported=await importFiles([await ltReadSharedFile(plugin,x)],true);
+    if(!imported||imported.fail||imported.added+imported.restored+imported.dup!==1)throw Error('图片未成功保存');
+    saved+=imported.added+imported.restored;
+    duplicates+=imported.dup;
+    await ltShareRequest(()=>plugin.release({token:x.token}));
+    ltSharePausedTokens.delete(x.token);
+   }catch(e){
+    const deferred=typeof plugin.defer==='function'&&await ltShareRequest(()=>plugin.defer({token:x.token})).then(()=>true,()=>false);
+    if(!deferred&&typeof x.token==='string')ltSharePausedTokens.add(x.token);
+    errors.push(e.message);
+   }
+  }
+  if(saved&&page==='gallery'&&!sheet&&!viewer&&document.activeElement?.id!=='query')render();
+  if(errors.length)ltQueueImportWarning(errors[0]);
+  else if(!document.hidden&&(saved||(retry&&duplicates))){
+   if(retry)ltSharePendingWarning='';
+   if(!ltSharePendingWarning)toast(`分享已导入 ${saved} 张 · 重复跳过 ${duplicates} 张`);
+  }
+ }catch(e){
+  if((retry||!ltShareFailures)&&!ltSharePendingWarning)
+   ltSharePendingWarning='分享读取失败，可在设置中重试：'+e.message;
+  ltShareFailures++;
+  ltShareRetryAt=Date.now()+Math.min(60000,10000*2**Math.min(3,ltShareFailures-1));
+ }finally{
+  ltSharePolling=false;
+  if(processing){
+   ltShareBusy=false;
+   if(saved>0&&typeof pfSchedule==='function')pfSchedule();
+  }
+  ltShowPendingShareWarning();
+ }
+}
 function ltTranslate(text,prompts){let v=text;for(let [a,b] of Object.entries(settings.aliases||{}))v=v.split(a).join(b);let rows=[...prompts].sort((a,b)=>b.tag.length-a.tag.length),out=[];for(let r of rows)if(v.includes(r.tag)){out.push(r.p.replace(/^A picture of /,''));v=v.split(r.tag).join(' ')}for(let [k,t] of Object.entries({'宿命感':'fateful dramatic atmosphere','松弛感':'relaxed effortless pose','故事感':'narrative storytelling scene','战斗感':'dynamic combat stance','有气场':'commanding presence','低机位':'low angle view','高机位':'high angle view','回头':'looking over the shoulder','冷感':'cool serene mood','神性':'ethereal divine character'}))if(v.includes(k)){out.push(t);v=v.split(k).join(' ')}let en=v.match(/[A-Za-z][A-Za-z0-9 -]*/g);if(en)out.push(...en);if(!out.length)throw Error('未识别到已支持的中文感觉词，请尝试常用标签或英文');return [...new Set(out)].join(', ')}
 
 // One durable undo journal, with per-row commit markers to avoid rewriting a large journal per image.
