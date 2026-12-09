@@ -128,22 +128,21 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   font-display: swap;
   unicode-range: U+7E67, U+89DE, U+996E, U+9704;
 }
-.pf-about-signature {
-  display: flex;
-  justify-content: flex-end;
-  padding: 11px 2px 1px;
-  color: var(--muted);
-}
-.pf-about-signature span {
-  display: inline-block;
-  font-family: "Kaiti SC", STXingkai, STKaiti, KaiTi, "PoseFrame Signature Serif", serif;
-  font-weight: 400;
-  font-size: 19px;
-  line-height: 1.35;
-  letter-spacing: .07em;
-  white-space: nowrap;
-  transform: rotate(-2deg) skewX(-6deg);
-}
+/* V2.0.3: static author colophon, no events, network or additional controls. */
+.pf-about-signature{box-sizing:border-box;position:relative;isolation:isolate;overflow:hidden;margin:18px 0 2px;padding:16px 10px 20px;text-align:center;border:1px solid #a48a5b80;border-radius:14px;background:#24241e;color:#eadbb9;line-height:1.65;}
+body.light .pf-about-signature{background:#f6efdf;color:#58462e;border-color:#a48a5b90}
+.pf-author-landscape{display:block;width:min(100%,360px);height:auto;margin:0 auto 4px;color:#b7a276;pointer-events:none}
+body.light .pf-author-landscape{color:#8b7042}
+.pf-author-kicker{font-size:11px;letter-spacing:.22em;opacity:.9;margin:0 0 12px}
+.pf-author-poem,.pf-author-name,.pf-author-seal{font-family:"Kaiti SC",STKaiti,KaiTi,"PoseFrame Signature Serif","Noto Serif CJK SC","Songti SC",SimSun,serif;font-weight:400;}
+.pf-author-poem{font-size:clamp(17px,5vw,25px);letter-spacing:.07em;line-height:1.85;overflow-wrap:anywhere}
+.pf-author-poem p{margin:0 0 12px;color:inherit;font-size:inherit;line-height:inherit}
+.pf-about-signature figcaption{display:flex;flex-direction:column;align-items:center;gap:5px;margin-top:12px;color:inherit}
+.pf-author-seal{display:grid;grid-template-columns:1fr 1fr;direction:rtl;padding:4px;gap:1px;border:3px double currentColor;border-radius:3px;transform:rotate(-3deg);color:#dc8b72;font-size:19px;line-height:1.15;letter-spacing:0}
+.pf-author-seal i{display:block;writing-mode:vertical-rl;font-style:normal}
+body.light .pf-author-seal{color:#9f3b30}
+.pf-author-name{font-size:20px;letter-spacing:.12em}
+.pf-about-signature small{font-size:10px;letter-spacing:.08em;opacity:.9}
 #pfWebApply[hidden] { display: none; }
 
 .lt-backup-download { display: inline-block; color: var(--accent); padding: 10px 12px; }
@@ -156,3 +155,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 /* V2.0.2: compact recognition and disclosure layout */
 .pf-ai-overview{border:1px solid var(--line);border-radius:18px}.pf-model-disclosure,.pf-settings-sub{border:1px solid var(--line);border-radius:12px;margin:8px 0;padding:10px 12px}.pf-model-disclosure summary,.pf-settings-sub summary{cursor:pointer;min-height:36px;align-content:center}.pf-model-disclosure summary small{display:block;margin-top:4px;opacity:.7}.pf-model-disclosure[open] summary{margin-bottom:10px}.pf-candidate-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;border-top:1px solid var(--line)}.pf-source-list{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.pf-source-list span{font-size:11px;border:1px solid var(--line);padding:2px 7px;border-radius:12px;line-height:1.5}.pf-unified-card details{margin-top:12px}.pf-unified-card summary{cursor:pointer;padding:8px 0}.pf-candidate-row>div:first-child{min-width:0;overflow-wrap:anywhere}.pf-candidate-row>.row{flex-shrink:0}
+
+/* Viewer read status is scoped to the image area; no new control on success. */
+.pfViewerImageStatus{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;color:#fff;background:rgba(0,0,0,.65);z-index:3;pointer-events:none}.pfViewerImageStatus button{pointer-events:auto;color:var(--ink);background:var(--panel2)}.pfViewerImageStatus[hidden],.pfViewerImageStatus button[hidden]{display:none!important}

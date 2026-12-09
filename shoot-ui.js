@@ -46,13 +46,21 @@ function pf117Options(d){
  if(!d.refs.some(ref=>ref.id===pf117Selection.ref))pf117Selection.ref=d.refs[0]?.id||'';
  return pf117Selection;
 }
+function pf117SyncControls(){
+ const running=pf117Task?.draft===pf116Draft&&!!pf117Task;
+ const start=document.querySelector('[data-act="pf116Recommend"]'),cancel=document.querySelector('[data-act="pf116CancelRec"]');
+ if(start)start.disabled=running;if(cancel)cancel.disabled=!running;
+}
+function pf117CancelTask(d){
+ if(pf117Task?.draft===d){pf117Task.cancelled=true;pf117Task=null;pf117SyncControls()}
+}
 function pf117Status(d,message){
  pf117Options(d).message=message;
  const el=document.querySelector('#pf117AnalysisStatus');
  if(el&&el.textContent!==message)el.textContent=message;
 }
 function pf117Invalidate(d,message){
- if(pf117Task?.draft===d)pf117Task.cancelled=true;
+ pf117CancelTask(d);
  if(pf117Match?.draft===d)pf117Match=null;
  document.querySelector('#pf117Candidates')?.replaceChildren();
  pf117Status(d,message);
@@ -96,7 +104,7 @@ function pf117Panel(d){
  <label>目标风格<select id="pf117Style"><option value="">按影调建议</option>${PF112.STYLES.map(v=>`<option ${opts.style===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>
  <label>现场<select id="pf117Env"><option value="">未确认</option>${['室内','室外'].map(v=>`<option ${opts.env===v?'selected':''}>${v}</option>`).join('')}</select></label>
  <label><input type="checkbox" id="pf117Cos" ${opts.cos?'checked':''}>仅COS模板</label>
- ${btn('分析参考图并推荐','pf116Recommend','sun')}
+ <div class="row wrap">${btn('分析参考图并推荐','pf116Recommend','sun').replace('<button ',pf117Task?.draft===d?'<button disabled ':'<button ')}${btn('停止分析','pf116CancelRec','close').replace('<button ',pf117Task?.draft===d?'<button ':'<button disabled ')}</div>
  <p class="muted">${d.gear?'按已关联器材的灯种及数量过滤':'未关联器材，无法保证灯具可用'}</p>
  <p id="pf117AnalysisStatus" class="muted" role="status">${esc(opts.message)}</p>
  <div id="pf117Candidates">${r?`<p>画面亮度中位 ${Math.round(r.appearance.median*100)}% · 反差跨度 ${Math.round(r.appearance.contrast*100)}% · 饱和度 ${Math.round(r.appearance.saturation*100)}% · ${esc(r.appearance.style||'影调未定')}</p>${rowHtml||'<p>没有满足全部限制的模板，请调整条件。</p>'}`:''}</div>
@@ -113,8 +121,9 @@ async function pf117Analyze(d){
  const {ref,style,env,cos}=pf117Options(d),x=pf117Reference(d,ref);
  if(!x)return pf117Status(d,'参考图缺失或内容身份未核实，请重新选择。');
  const task={draft:d,ref,style,env,cos,profile:d.gear,asset:x.id,stamp:assetStamp(x),epoch:assetEpoch(x.id),cancelled:false};
- const active=()=>page==='shoot'&&pf116Draft===d&&!task.cancelled;
+ const active=()=>page==='shoot'&&pf116Draft===d&&pf117Task===task&&!task.cancelled;
  pf117Task=task;
+ pf117SyncControls();
  pf117Status(d,'正在分析参考图…');
  try{
   const blob=(await get('assets',x.id))?.thumb;
@@ -138,9 +147,10 @@ async function pf117Analyze(d){
  }catch(e){
   if(active())pf117Status(d,'分析未完成：'+e.message);
  }finally{
-  pf117Task=null;
-  if(pf116Draft===d&&pf117Selection?.message==='正在分析参考图…'){
-   pf117Status(d,'已停止分析，请重新分析。');
+  // Only the owning task may release its slot or change the current status.
+  if(pf117Task===task){
+   pf117Task=null;pf117SyncControls();
+   if(pf116Draft===d&&pf117Selection?.message==='正在分析参考图…')pf117Status(d,'已停止分析，请重新分析。');
   }
  }
 }
@@ -157,6 +167,7 @@ pf116Action=async function(a,g){
  }
  try{
   const d=pf116Draft;
+  if(a==='pf116CancelRec'){if(d&&pf117Task?.draft===d)pf117Invalidate(d,'已停止分析，可重新分析。');return}
   if(['pf116Recommend','pf116UseRec','pf116Adapt'].includes(a)){
    if(!d)return;
    pf116Read();
@@ -181,8 +192,10 @@ pf116Action=async function(a,g){
   }
   await pf116ActionBase(a,g);
   if(pf116Draft!==d){
-   if(pf117Task?.draft===d)pf117Task.cancelled=true;
+   pf117CancelTask(d);
    if(pf117Match?.draft===d)pf117Match=null;
+  }else if(d&&((pf117Task?.draft===d&&!pf117Current(pf117Task,d))||(pf117Match?.draft===d&&!pf117Current(pf117Match,d)))){
+   pf117Invalidate(d,'参考图或器材已变化，请重新分析。');
   }
  }catch(e){toast('摄影工作台：'+e.message)}
  finally{if(pf117Loaded||pf116Draft)pf117Checkpoint()}
