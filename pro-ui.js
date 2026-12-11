@@ -5,14 +5,14 @@ function proCall(method,...args){
  if(proPending.size)return Promise.reject(Object.assign(Error('已有独立工作线程任务，等待完成或暂停后重试'),{code:'PF_WORKER_BUSY'}));
  if(!globalThis.Worker||!globalThis.OffscreenCanvas)return Promise.reject(Object.assign(Error('设备不支持独立工作线程；AI任务未启动'),{code:'PF_WORKER_FATAL',unavailable:true}));
  if(!proWorker){
-  let worker;try{worker=new Worker('./pro-worker.js?v=1364')}catch(e){return Promise.reject(Object.assign(Error('工作线程启动失败：'+e.message),{code:'PF_WORKER_FATAL',unavailable:true}))}proWorker=worker;
+  let worker;try{worker=new Worker('./pro-worker.js?v=1366')}catch(e){return Promise.reject(Object.assign(Error('工作线程启动失败：'+e.message),{code:'PF_WORKER_FATAL',unavailable:true}))}proWorker=worker;
   worker.onmessage=e=>{if(proWorker!==worker)return;if(!e.data||typeof e.data!=='object'){proStopWorker('工作线程消息无法读取','PF_WORKER_FATAL');return}const p=proPending.get(e.data.id);if(!p)return;
-   if(e.data.revision!=="1364"){proStopWorker('AI 工作线程版本不一致，请更新程序至 V2.0.17','PF_WORKER_FATAL');return}
+   if(e.data.revision!=="1366"){proStopWorker('AI 工作线程版本不一致，请更新程序至 V2.0.19','PF_WORKER_FATAL');return}
    if(typeof e.data.progress==='string'){p.stage=e.data.progress;p.arm();if(['scan','install','test','warm'].includes(pfJob))pfProgress(p.stage);else if(typeof pfLocalAIJob!=='undefined'&&pfLocalAIJob)pfLocalAIProgress(pfLocalAIJob,p.stage);return}
    clearTimeout(p.timer);proPending.delete(e.data.id);e.data.error?p.reject(Object.assign(Error(e.data.error),{code:e.data.code||'PF_WORKER_METHOD',stage:p.stage})):p.resolve(e.data.result)};
   worker.onerror=e=>{if(proWorker===worker)proStopWorker(e.message||'工作线程失败','PF_WORKER_FATAL')};worker.onmessageerror=()=>{if(proWorker===worker)proStopWorker('工作线程消息无法读取','PF_WORKER_FATAL')};
  }
- return new Promise((resolve,reject)=>{const id=++proSeq,p={resolve,reject,timer:null,stage:method,started:Date.now(),arm(){clearTimeout(this.timer);const remaining=1800000-(Date.now()-this.started),idle=method==='prepare'?60000:method==='release'?30000:300000;const worker=proWorker,token={};this.token=token;this.timer=setTimeout(()=>{if(proWorker!==worker||proPending.get(id)!==this||this.token!==token)return;proStopWorker((remaining<=idle?'独立任务总时限：':'独立任务超时：')+this.stage+'；已停止，请重新尝试或使用兼容模式','PF_WORKER_FATAL')},Math.max(0,Math.min(idle,remaining)))}};p.arm();proPending.set(id,p);try{proWorker.postMessage({id,method,args,revision:"1364"})}catch(e){proStopWorker('工作线程发送失败：'+e.message,'PF_WORKER_FATAL')}})
+ return new Promise((resolve,reject)=>{const id=++proSeq,p={resolve,reject,timer:null,stage:method,started:Date.now(),arm(){clearTimeout(this.timer);const remaining=1800000-(Date.now()-this.started),idle=method==='prepare'?60000:method==='release'?30000:300000;const worker=proWorker,token={};this.token=token;this.timer=setTimeout(()=>{if(proWorker!==worker||proPending.get(id)!==this||this.token!==token)return;proStopWorker((remaining<=idle?'独立任务总时限：':'独立任务超时：')+this.stage+'；已停止，请重新尝试或使用兼容模式','PF_WORKER_FATAL')},Math.max(0,Math.min(idle,remaining)))}};p.arm();proPending.set(id,p);try{proWorker.postMessage({id,method,args,revision:"1366"})}catch(e){proStopWorker('工作线程发送失败：'+e.message,'PF_WORKER_FATAL')}})
 }
 const proReady=id=>pfModelState[id]&&settings.modelTests?.[id]===pfCatalog[id]?.version;
 // Cancellable foreground region/search/tone/diagnostic jobs share the inference lock.
